@@ -289,6 +289,7 @@ class QwikiParsedown extends \Parsedown {
                     'attributes' => [
                         'class' => 'katex-display-block',
                         'data-tex' => $formula,
+                        'translate' => 'no',
                     ],
                 ],
             ];
@@ -303,6 +304,7 @@ class QwikiParsedown extends \Parsedown {
                 'text' => $initialContent,
                 'attributes' => [
                     'class' => 'katex-display-block',
+                    'translate' => 'no',
                 ],
             ],
             'closed' => false,
@@ -360,6 +362,7 @@ class QwikiParsedown extends \Parsedown {
                         'attributes' => [
                             'class' => 'katex-display-inline',
                             'data-tex' => $formula,
+                            'translate' => 'no',
                         ],
                     ],
                 ];
@@ -410,6 +413,7 @@ class QwikiParsedown extends \Parsedown {
                     'attributes' => [
                         'class' => 'katex-inline',
                         'data-tex' => $content,
+                        'translate' => 'no',
                     ],
                 ],
             ];
@@ -537,6 +541,28 @@ class QwikiParsedown extends \Parsedown {
             $Inline['element']['attributes']['rel'] = 'noopener noreferrer';
         }
         
+        return $Inline;
+    }
+
+    protected function blockCodeComplete($Block) {
+        if (isset($Block['element'])) {
+            $Block['element']['attributes']['translate'] = 'no';
+        }
+        return $Block;
+    }
+
+    protected function blockFencedCodeComplete($Block) {
+        if (isset($Block['element'])) {
+            $Block['element']['attributes']['translate'] = 'no';
+        }
+        return $Block;
+    }
+
+    protected function inlineCode($Excerpt) {
+        $Inline = parent::inlineCode($Excerpt);
+        if (is_array($Inline) && isset($Inline['element'])) {
+            $Inline['element']['attributes']['translate'] = 'no';
+        }
         return $Inline;
     }
 }

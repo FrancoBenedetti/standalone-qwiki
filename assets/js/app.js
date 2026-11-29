@@ -4062,11 +4062,13 @@ document.addEventListener('DOMContentLoaded', () => {
         const processedCode = normalizeLatexSymbols(rawCode);
         const container = document.createElement('div');
         container.className = 'mermaid-diagram-container';
+        container.setAttribute('translate', 'no');
         container.dataset.mermaidSrc = processedCode;
         container.dataset.rendered = 'true';
 
         const diagramEl = document.createElement('div');
         diagramEl.className = 'mermaid';
+        diagramEl.setAttribute('translate', 'no');
         diagramEl.textContent = processedCode;
 
         container.appendChild(diagramEl);
@@ -4444,6 +4446,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function renderVisualDiagrams() {
+    document.querySelectorAll('.content-body pre, .content-body code, .content-body .katex, .content-body .svgbob-diagram-container').forEach(el => {
+      if (!el.hasAttribute('translate')) {
+        el.setAttribute('translate', 'no');
+      }
+    });
     const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
     await renderMermaidDiagrams(currentTheme);
     await renderSvgbobDiagrams();

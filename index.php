@@ -619,11 +619,15 @@ $wikiSelectorItems = $showSubwikisInSidebar ? SubwikiManager::getWikiSelectorIte
 $extensionAssets = $extManager->getFrontendAssets();
 $userTheme = isset($_COOKIE['qwiki_theme']) && in_array($_COOKIE['qwiki_theme'], ['light', 'dark']) ? $_COOKIE['qwiki_theme'] : 'dark';
 $activeLang = Translator::getActiveLang();
+$contentLang = (!empty($config['contentLanguage']) && is_string($config['contentLanguage']))
+    ? $config['contentLanguage']
+    : Translator::getDefaultLang();
+$htmlLang = (!$canViewContent && empty($isShareMode)) ? $activeLang : $contentLang;
 $i18nEnabled = Translator::isEnabled();
 $availableLangCodes = array_keys(Translator::getAvailableLanguages());
 ?>
 <!DOCTYPE html>
-<html lang="<?= htmlspecialchars($activeLang) ?>" data-theme="<?= $userTheme ?>" class="<?= $isShareMode ? 'mode-fullscreen' : '' ?>">
+<html lang="<?= htmlspecialchars($htmlLang) ?>" data-theme="<?= $userTheme ?>" class="<?= $isShareMode ? 'mode-fullscreen' : '' ?>">
 <head>
     <meta charset="UTF-8">
     <script>
@@ -719,7 +723,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
 <body class="<?= $isShareMode ? 'mode-fullscreen' : '' ?>">
 
     <?php if (!$canViewContent): ?>
-        <div class="auth-gateway-wrapper">
+        <div class="auth-gateway-wrapper" translate="no" lang="<?= htmlspecialchars($activeLang) ?>">
             <div class="auth-gateway-card">
                 <div class="auth-gateway-topbar">
                     <div class="auth-gateway-brand">
@@ -836,7 +840,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
     <?php else: ?>
         <?php if (!$isShareMode): ?>
         <!-- App Header -->
-    <header class="app-header">
+    <header class="app-header" translate="no" lang="<?= htmlspecialchars($activeLang) ?>">
         <div class="brand-container">
             <button class="mobile-toggle" id="mobile-toggle" aria-label="<?= htmlspecialchars(__('header.toggle_navigation', 'Toggle navigation')) ?>">☰</button>
             <div class="brand-header-group">
@@ -1028,7 +1032,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
     <div class="app-container">
         <?php if (!$isShareMode): ?>
         <!-- Sidebar Navigation -->
-        <aside class="app-sidebar" id="app-sidebar">
+        <aside class="app-sidebar" id="app-sidebar" translate="no" lang="<?= htmlspecialchars($activeLang) ?>">
             <div class="sidebar-resizer" id="sidebar-resizer" title="<?= htmlspecialchars(__('sidebar.resize_title', 'Drag right edge to resize sidebar')) ?>"></div>
             <div class="sidebar-search">
                 <div class="sidebar-search-wrapper">
@@ -1149,7 +1153,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                 </div>
             <?php elseif ($activeChapter || !empty($isAccessRestricted)): ?>
                 <?php if (!$isShareMode): ?>
-                <div class="content-header">
+                <div class="content-header" translate="no" lang="<?= htmlspecialchars($activeLang) ?>">
                     <div class="content-header-left" style="display: flex; align-items: center; gap: 0.6rem; min-width: 0;">
                         <button type="button" class="btn btn-outline btn-sm sidebar-collapse-btn" id="btn-toggle-left-sidebar" title="<?= htmlspecialchars(__('doc.toggle_sidebar_title', 'Toggle Navigation Sidebar ([)')) ?>" aria-label="<?= htmlspecialchars(__('doc.toggle_sidebar_aria', 'Toggle Navigation Sidebar')) ?>">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1315,11 +1319,11 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
 
                 <?php if ($isAdmin && !$isShareMode && !$isPageReadOnly && ($activeChapter['type'] ?? 'markdown') === 'markdown'): ?>
                     <textarea id="raw-markdown-data" style="display: none;"><?= htmlspecialchars($rawMarkdownContent) ?></textarea>
-                    <div id="inline-editor-container" style="display: none; margin-top: 1rem; width: 100%;"></div>
+                    <div id="inline-editor-container" translate="no" lang="<?= htmlspecialchars($activeLang) ?>" style="display: none; margin-top: 1rem; width: 100%;"></div>
                 <?php endif; ?>
-                <div class="content-body" id="content-body"<?php if ($activeChapter && $canViewContent && empty($isAccessRestricted) && !$isShareMode): ?> data-slug="<?= htmlspecialchars($activeChapter['slug'] ?? '') ?>" data-book="<?= htmlspecialchars($currentCategoryId ?? '') ?>"<?php endif; ?>>
+                <div class="content-body" id="content-body"<?php if ($canViewContent && empty($isAccessRestricted)): ?> lang="<?= htmlspecialchars($contentLang) ?>" translate="yes"<?php endif; ?><?php if ($activeChapter && $canViewContent && empty($isAccessRestricted) && !$isShareMode): ?> data-slug="<?= htmlspecialchars($activeChapter['slug'] ?? '') ?>" data-book="<?= htmlspecialchars($currentCategoryId ?? '') ?>"<?php endif; ?>>
                     <?php if (!empty($isAccessRestricted)): ?>
-                        <div style="text-align: center; padding: 4rem 2rem;">
+                        <div translate="no" lang="<?= htmlspecialchars($activeLang) ?>" style="text-align: center; padding: 4rem 2rem;">
                             <div style="font-size: 3rem; margin-bottom: 1rem;">🔒</div>
                             <h2><?= htmlspecialchars(__('access.restricted_title', 'Access Restricted')) ?></h2>
                             <p style="color: var(--text-muted); margin-bottom: 2rem;"><?= htmlspecialchars(__('access.restricted_desc', 'Authentication is required to view this document.')) ?></p>
@@ -1328,7 +1332,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                     <?php elseif ($canViewContent): ?>
                         <?= $renderedContent ?>
                     <?php else: ?>
-                        <div style="text-align: center; padding: 4rem 2rem;">
+                        <div translate="no" lang="<?= htmlspecialchars($activeLang) ?>" style="text-align: center; padding: 4rem 2rem;">
                             <div style="font-size: 3rem; margin-bottom: 1rem;">🔒</div>
                             <h2><?= htmlspecialchars(__('auth.private_portal_title', 'Private Documentation Portal')) ?></h2>
                             <p style="color: var(--text-muted); margin-bottom: 2rem;"><?= htmlspecialchars(__('auth.portal_content_desc', 'Authentication is required to view documentation content.')) ?></p>
@@ -1337,7 +1341,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                     <?php endif; ?>
                 </div>
                 <?php if (!$isShareMode && empty($isAccessRestricted) && ($prevDoc || $nextDoc)): ?>
-                <nav class="chapter-pager" aria-label="<?= htmlspecialchars(__('doc.chapter_nav_aria', 'Chapter Navigation')) ?>">
+                <nav class="chapter-pager" translate="no" lang="<?= htmlspecialchars($activeLang) ?>" aria-label="<?= htmlspecialchars(__('doc.chapter_nav_aria', 'Chapter Navigation')) ?>">
                     <?php if ($prevDoc): ?>
                         <a href="<?= htmlspecialchars($prevDoc['url']) ?>" class="chapter-pager-card chapter-pager-prev">
                             <span class="chapter-pager-label"><?= htmlspecialchars(__('doc.prev_chapter_pager', '« Previous Chapter')) ?></span>
@@ -1420,7 +1424,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
 
         <?php if (!$isShareMode && !$shareError && empty($isAccessRestricted)): ?>
         <!-- Table of Contents Sidebar -->
-        <aside class="app-toc" id="app-toc">
+        <aside class="app-toc" id="app-toc" translate="no" lang="<?= htmlspecialchars($activeLang) ?>">
             <div class="toc-header"><?= htmlspecialchars(__('toc.header', 'Table of Contents')) ?></div>
             <div class="toc-content" id="toc-content"></div>
         </aside>
@@ -1432,6 +1436,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
     $templatesDir = is_dir(__DIR__ . '/templates') ? (__DIR__ . '/templates') : (dirname(__DIR__) . '/templates');
     ?>
 
+    <div class="qwiki-ui-modals" translate="no" lang="<?= htmlspecialchars($activeLang) ?>">
     <?php if (!$canViewContent): ?>
         <?php require $templatesDir . '/modals/forgot_password.php'; ?>
     <?php else: ?>
@@ -1476,6 +1481,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
         <!-- Utility Modals Injected by Extensions -->
         <?php $extManager->renderUtilityModals($isAdmin); ?>
     <?php endif; ?>
+    </div>
 
     <script src="https://uicdn.toast.com/editor/latest/toastui-editor-all.min.js"></script>
     <script>
