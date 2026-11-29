@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.20.33] - Browser Translation Guardrails - 2026-11-29
+
+### 🌐 Localization & Browser Translation Compatibility
+- **UI vs. Content Language Scoping (`index.php`)**: Separated `<html lang>` and `#content-body` (`lang` set to the document's source language, defaulting to `en`, with `translate="yes"`) from the active UI locale (`af`, `it`, `en`), preventing browser translation heuristics from skipping English content when the UI is switched to another language.
+- **UI Chrome & Editor Protection (`index.php`)**: Added `translate="no"` and `lang="<?= $activeLang ?>"` to the auth gateway, app header, sidebar, content header, inline editor container, chapter pager, table of contents sidebar, and modal wrapper so SSR UI translations and editable Markdown are never mutated by browser translation.
+- **Code, Math & Diagram Guardrails (`lib/Core/QwikiParsedown.php`, `assets/js/app.js`)**: Marked fenced/indented code blocks, inline code, KaTeX math containers, Mermaid diagrams, and Svgbob diagrams with `translate="no"` to preserve technical syntax during browser-native page translation.
+
 ## [1.20.32] - Governance & Public Share Flow - 2026-11-28
 
 ### 🛡️ Content Responsibility & Subwiki Governance
