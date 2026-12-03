@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.20.34] - Responsive Content Header - 2026-12-03
+
+### 🎨 UI & Responsive Layout
+- **Container-Aware Content Header (`assets/css/qwiki.css`)**: Added `container-type: inline-size` (`content-pane`) on `.app-content` and a `@container content-pane (max-width: 780px)` rule (with `@media (max-width: 768px)` fallback) so `.content-header` automatically stacks `.content-header-left` and `.content-actions` onto separate rows whenever the center pane narrows (such as when both sidebars are maximized on desktop or on small screens), and allows `#read-actions` / `#edit-actions` to wrap cleanly.
+- **Breadcrumb Word Wrapping (`assets/css/qwiki.css`)**: Switched `.breadcrumbs` from `overflow-wrap: anywhere` to `overflow-wrap: break-word` so breadcrumb segments wrap at word boundaries instead of breaking mid-letter.
+
 ## [1.20.33] - Browser Translation Guardrails - 2026-11-29
 
 ### 🌐 Localization & Browser Translation Compatibility

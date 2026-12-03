@@ -2,7 +2,7 @@
 namespace Qwiki\Core;
 
 class Config {
-    const VERSION = '1.20.33';
+    const VERSION = '1.20.34';
 
     private static $baseDir = null;
     private static $configFile = null;
