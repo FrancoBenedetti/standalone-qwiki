@@ -2,6 +2,7 @@
   "id": "activity_log",
   "type": "utility",
   "adminOnly": true,
+  "requiredCapability": "canViewActivityLog",
   "title": "Activity & Access Log",
   "icon": "📜",
   "placement": "header_menu",

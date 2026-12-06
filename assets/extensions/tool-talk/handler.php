@@ -59,7 +59,7 @@ switch ($action) {
             'topics' => $topics,
             'raw' => $raw,
             'canPost' => $isLoggedIn,
-            'canEdit' => $isAdmin || $userRole === 'editor',
+            'canEdit' => Auth::canPublish(),
             'currentUser' => [
                 'username' => $currentUser,
                 'role' => $userRole,
@@ -163,11 +163,11 @@ switch ($action) {
             return;
         }
 
-        if (!$isAdmin && $userRole !== 'editor') {
+        if (!Auth::canPublish()) {
             if (!headers_sent()) {
                 http_response_code(403);
             }
-            echo json_encode(['success' => false, 'code' => 403, 'error' => 'Only editors and administrators can edit raw talk markdown.']);
+            echo json_encode(['success' => false, 'code' => 403, 'error' => 'Only reviewers, editors, and administrators can edit raw talk markdown.']);
             return;
         }
 

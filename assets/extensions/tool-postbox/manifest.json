@@ -2,6 +2,7 @@
   "id": "postbox",
   "type": "utility",
   "adminOnly": true,
+  "requiredCapability": "canUsePostbox",
   "title": "Document Postbox",
   "icon": "📬",
   "placement": "header_menu",

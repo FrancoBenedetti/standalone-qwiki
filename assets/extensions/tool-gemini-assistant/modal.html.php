@@ -129,10 +129,10 @@ if (!function_exists('gemini_build_doc_options')) {
                     </div>
 
                     <div style="margin-top: 1rem; display: flex; flex-direction: column; gap: 0.5rem;">
-                        <button type="button" class="btn btn-success" id="gemini-btn-apply-meta" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.4rem;" <?= !Auth::isAdmin() ? 'disabled title="' . htmlspecialchars(__('ext_gemini.admin_required_title', 'Administrator permission required to apply changes to document files.')) . '"' : '' ?>>
+                        <button type="button" class="btn btn-success" id="gemini-btn-apply-meta" style="width: 100%; display: flex; align-items: center; justify-content: center; gap: 0.4rem;" <?= !Auth::canEditContent() ? 'disabled title="' . htmlspecialchars(__('ext_gemini.admin_required_title', 'Administrator permission required to apply changes to document files.')) . '"' : '' ?>>
                             <span>💾</span> <?= htmlspecialchars(__('ext_gemini.save_meta_btn', 'Save Metadata to Document')) ?>
                         </button>
-                        <?php if (!Auth::isAdmin()): ?>
+                        <?php if (!Auth::canEditContent()): ?>
                             <small style="color: var(--text-muted); font-size: 0.78rem; text-align: center;"><?= htmlspecialchars(__('ext_gemini.admin_required_note', '🔒 Administrator access is required to modify document definitions directly. You can copy the generated description and tags above.')) ?></small>
                         <?php endif; ?>
                     </div>

@@ -8,7 +8,7 @@
 use Qwiki\Core\Auth;
 use Qwiki\Core\Config;
 
-if (!Auth::isAdmin()) {
+if (!Auth::canEditContent()) {
     echo json_encode(['success' => false, 'error' => 'Unauthorized']);
     return;
 }

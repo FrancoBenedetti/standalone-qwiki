@@ -2,6 +2,7 @@
   "id": "revisions",
   "type": "utility",
   "adminOnly": true,
+  "requiredCapability": "canEditContent",
   "title": "Revision History",
   "icon": "🕒",
   "placement": "document_toolbar",

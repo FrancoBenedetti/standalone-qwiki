@@ -15,7 +15,7 @@ $emitJson = static function (array $payload, int $statusCode = 200): void {
     echo json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE);
 };
 
-if (!Auth::isAdmin()) {
+if (!Auth::canEditContent()) {
     $emitJson(['success' => false, 'error' => 'Unauthorized'], 403);
     return;
 }

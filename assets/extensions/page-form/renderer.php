@@ -29,7 +29,7 @@ if (file_exists($subFile)) {
     $submissionCount = $lines ? count($lines) : 0;
 }
 
-$isAdmin = Auth::isAdmin();
+$isAdmin = Auth::canEditContent();
 $currentUser = Auth::getCurrentUser();
 $isLoggedIn = !empty($currentUser);
 $config = Config::load();

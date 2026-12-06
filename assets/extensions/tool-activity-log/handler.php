@@ -6,12 +6,12 @@ use Qwiki\Core\Auth;
 use Qwiki\Core\Config;
 use Qwiki\Core\AuditLogger;
 
-// 1. Authorization Guard: Admin only
-if (!Auth::isAdmin()) {
+// 1. Authorization Guard: Activity log capability required
+if (!Auth::canViewActivityLog()) {
     if (!headers_sent()) {
         http_response_code(403);
     }
-    echo json_encode(['success' => false, 'error' => 'Unauthorized. Administrator privileges required.']);
+    echo json_encode(['success' => false, 'error' => 'Unauthorized. Activity log privileges required.']);
     return;
 }
 

@@ -805,8 +805,8 @@ if ($action === 'ext_gemini_summarize') {
 // 6. APPLY METADATA DIRECTLY TO DOCUMENT IN QWIKI.JSON
 // -------------------------------------------------------------
 if ($action === 'ext_gemini_apply_meta') {
-    if (!Auth::isAdmin()) {
-        gemini_json_reply(['success' => false, 'error' => 'Administrator privileges are required to apply metadata changes directly to document definitions.'], 403);
+    if (!Auth::canEditContent()) {
+        gemini_json_reply(['success' => false, 'error' => 'Administrator or content editor privileges are required to apply metadata changes directly to document definitions.'], 403);
         return;
     }
     if ($isDemo) {

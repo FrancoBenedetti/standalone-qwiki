@@ -255,7 +255,7 @@
       card.id = `comment-card-${comment.id}`;
 
       const isAuthor = (currentUser.username && comment.author === currentUser.username);
-      const canManage = isAuthor || currentUser.isAdmin;
+      const canManage = isAuthor || currentUser.isAdmin || currentUser.canModerate;
 
       const initials = getInitials(comment.author);
       const relTime = formatRelativeTime(comment.createdAt);
@@ -300,7 +300,7 @@
           replyCard.id = `comment-card-${reply.id}`;
 
           const isReplyAuthor = (currentUser.username && reply.author === currentUser.username);
-          const canManageReply = isReplyAuthor || currentUser.isAdmin;
+          const canManageReply = isReplyAuthor || currentUser.isAdmin || currentUser.canModerate;
           const replyInitials = getInitials(reply.author);
           const replyRelTime = formatRelativeTime(reply.createdAt);
           const replyEditedNotice = reply.updatedAt ? `<span class="comment-edited-tag" title="Edited on ${escapeHtml(reply.updatedAt)}">${escapeHtml(_t('ext_comments.edited_tag', '(edited)'))}</span>` : '';

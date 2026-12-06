@@ -74,10 +74,10 @@ if ($action === 'ext_postbox_receive') {
 }
 
 // -------------------------------------------------------------
-// 2. ADMIN GUARD FOR ALL REMAINING ACTIONS
+// 2. POSTBOX CAPABILITY GUARD FOR ALL REMAINING ACTIONS
 // -------------------------------------------------------------
-if (!Auth::isAdmin()) {
-    postboxJsonReply(['success' => false, 'error' => 'Unauthorized. Administrator privileges required.'], 403);
+if (!Auth::canUsePostbox()) {
+    postboxJsonReply(['success' => false, 'error' => 'Unauthorized. Postbox privileges required.'], 403);
 }
 
 // -------------------------------------------------------------

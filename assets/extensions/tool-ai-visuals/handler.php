@@ -5,7 +5,7 @@
 use Qwiki\Core\Auth;
 use Qwiki\Core\Config;
 
-if (!Auth::isAdmin()) {
+if (!Auth::canEditContent()) {
     echo json_encode(['success' => false, 'error' => 'Unauthorized']);
     return;
 }
@@ -52,6 +52,7 @@ $isMermaid = false;
 $mermaidCode = '';
 
 // Helper to check if a string starts with any mermaid keyword
+if (!function_exists('getMermaidKeyword')) {
 function getMermaidKeyword($text, $keywords) {
     $lowerText = strtolower(trim($text));
     foreach ($keywords as $kw) {
@@ -61,6 +62,7 @@ function getMermaidKeyword($text, $keywords) {
         }
     }
     return false;
+}
 }
 
 if (($kw = getMermaidKeyword($prompt, $mermaidKeywords)) !== false) {
@@ -90,6 +92,7 @@ if ($isMermaid) {
 }
 
 // Helper to parse key-value data or comma numbers
+if (!function_exists('parse_visual_data')) {
 function parse_visual_data($prompt, $data) {
     $labels = [];
     $values = [];
@@ -171,6 +174,7 @@ function parse_visual_data($prompt, $data) {
 
     // No valid data found
     return [[], []];
+}
 }
 
 $svg = '';

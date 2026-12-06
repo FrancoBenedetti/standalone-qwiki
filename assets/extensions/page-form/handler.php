@@ -282,9 +282,9 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
 }
 
 // --------------------------------------------------------------------------
-// 2. ADMIN ONLY ACTIONS
+// 2. CONTENT EDITOR ACTIONS
 // --------------------------------------------------------------------------
-if (!Auth::isAdmin()) {
+if (!Auth::canEditContent()) {
     echo json_encode(['success' => false, 'error' => 'Unauthorized']);
     return;
 }
@@ -385,6 +385,9 @@ if ($action === 'create_form' || $action === 'ext_form_create') {
         'type' => 'form',
         'file' => $filePath
     ];
+    if (!Auth::canPublish()) {
+        $chapterData['status'] = 'draft';
+    }
     Navigation::ensureDocId($chapterData);
 
     $inserted = false;

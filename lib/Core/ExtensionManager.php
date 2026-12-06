@@ -470,10 +470,26 @@ class ExtensionManager {
         }
     }
 
-    public function renderUtilityModals(bool $isAdmin = true): void {
+    /**
+     * Determine whether the current session can access a utility extension.
+     */
+    public function canAccessUtility(array $util): bool {
+        if (!empty($util['requiredCapability'])) {
+            return \Qwiki\Core\Auth::hasCapability((string)$util['requiredCapability']);
+        }
+        if (!empty($util['allowedRoles']) && is_array($util['allowedRoles'])) {
+            return in_array(\Qwiki\Core\Auth::getUserRole(), $util['allowedRoles'], true);
+        }
+        if (!empty($util['adminOnly'])) {
+            return \Qwiki\Core\Auth::isAdmin();
+        }
+        return true;
+    }
+
+    public function renderUtilityModals(?bool $isAdmin = null): void {
         $this->discover();
         foreach ($this->getEnabledUtilities() as $id => $util) {
-            if (!$isAdmin && !empty($util['adminOnly'])) {
+            if ($isAdmin !== true && !$this->canAccessUtility($util)) {
                 continue;
             }
             $modalFile = $util['base_dir'] . '/' . ($util['modal'] ?? 'modal.html.php');
@@ -484,10 +500,10 @@ class ExtensionManager {
         }
     }
 
-    public function renderHeaderUtilityButtons($isAdmin = true) {
+    public function renderHeaderUtilityButtons($isAdmin = null) {
         $this->discover();
         foreach ($this->getEnabledUtilities() as $id => $util) {
-            if (!$isAdmin && !empty($util['adminOnly'])) {
+            if ($isAdmin !== true && !$this->canAccessUtility($util)) {
                 continue;
             }
             $placement = $util['placement'] ?? 'dropdown';
@@ -501,10 +517,10 @@ class ExtensionManager {
         }
     }
 
-    public function renderChapterHeaderUtilityButtons($isAdmin = true) {
+    public function renderChapterHeaderUtilityButtons($isAdmin = null) {
         $this->discover();
         foreach ($this->getEnabledUtilities() as $id => $util) {
-            if (!$isAdmin && !empty($util['adminOnly'])) {
+            if ($isAdmin !== true && !$this->canAccessUtility($util)) {
                 continue;
             }
             $placement = $util['placement'] ?? 'dropdown';
@@ -518,10 +534,10 @@ class ExtensionManager {
         }
     }
 
-    public function renderToolbarUtilityWidgets(bool $isAdmin = false, string $context = 'header'): void {
+    public function renderToolbarUtilityWidgets(?bool $isAdmin = null, string $context = 'header'): void {
         $this->discover();
         foreach ($this->getEnabledUtilities() as $id => $util) {
-            if (!$isAdmin && !empty($util['adminOnly'])) {
+            if ($isAdmin !== true && !$this->canAccessUtility($util)) {
                 continue;
             }
             $placement = $util['placement'] ?? 'dropdown';

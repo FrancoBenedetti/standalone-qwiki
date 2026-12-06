@@ -29,7 +29,7 @@ if (!class_exists('Qwiki\Core\AuditLogger') && file_exists(dirname(__DIR__, 3) .
     require_once dirname(__DIR__, 3) . '/lib/Core/AuditLogger.php';
 }
 
-if (!Auth::isAdmin()) {
+if (!Auth::canEditContent()) {
     echo json_encode(['success' => false, 'error' => 'Unauthorized']);
     return;
 }
@@ -326,6 +326,9 @@ $chapterData = [
     'file' => $filePath,
     'shareKey' => $shareKey
 ];
+if (!Auth::canPublish()) {
+    $chapterData['status'] = 'draft';
+}
 Navigation::ensureDocId($chapterData);
 if (!empty($description)) {
     $chapterData['description'] = $description;

@@ -30,7 +30,8 @@ if ($isShare && !empty($shareKeyVal)) {
     }
 }
 
-$isAdmin = Auth::isAdmin();
+$isAdmin = Auth::canEditContent();
+$canPublish = Auth::canPublish();
 $status = strtolower($chapter['status'] ?? 'published');
 ?>
 <div class="html-page-container">
@@ -67,6 +68,7 @@ $status = strtolower($chapter['status'] ?? 'published');
                             <span class="dropdown-item-text"><?= htmlspecialchars(__('ext_html.set_review', 'Set to In Review')) ?></span>
                             <?php if ($status === 'review'): ?><span class="status-check-indicator">✓</span><?php endif; ?>
                         </button>
+                        <?php if ($canPublish): ?>
                         <button type="button" class="dropdown-item status-action-item<?= $status === 'published' ? ' active' : '' ?>" data-set-status="published">
                             <span class="dropdown-item-icon">🚀</span>
                             <span class="dropdown-item-text"><?= htmlspecialchars(__('ext_html.set_published', 'Set to Published (Release)')) ?></span>
@@ -77,6 +79,7 @@ $status = strtolower($chapter['status'] ?? 'published');
                             <span class="dropdown-item-text"><?= htmlspecialchars(__('ext_html.set_archived', 'Set to Archived')) ?></span>
                             <?php if ($status === 'archived'): ?><span class="status-check-indicator">✓</span><?php endif; ?>
                         </button>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" id="btn-edit-html-doc" 

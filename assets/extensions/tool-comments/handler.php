@@ -69,6 +69,7 @@ if (!Auth::isLoggedIn()) {
         $userRole = 'viewer';
     }
     $isAdmin = Auth::isAdmin();
+    $canModerate = Auth::canPublish();
     if ($isAdmin) {
         $userRole = 'admin';
     }
@@ -109,7 +110,8 @@ switch ($action) {
             'currentUser' => [
                 'username' => $currentUser,
                 'role' => $userRole,
-                'isAdmin' => $isAdmin
+                'isAdmin' => $isAdmin,
+                'canModerate' => $canModerate ?? false
             ],
             'updatedAt' => $data['updatedAt'] ?? null,
             'comments' => $data['comments'] ?? []
@@ -166,7 +168,7 @@ switch ($action) {
             return;
         }
 
-        $editResult = CommentService::editComment($book, $slug, $commentId, $currentUser, $isAdmin, $content);
+        $editResult = CommentService::editComment($book, $slug, $commentId, $currentUser, $canModerate ?? $isAdmin, $content);
 
         if (!empty($editResult['success']) && class_exists('\Qwiki\Core\AuditLogger')) {
             AuditLogger::log('content', 'comment_edit', 200, [
@@ -192,7 +194,7 @@ switch ($action) {
             return;
         }
 
-        $delResult = CommentService::deleteComment($book, $slug, $commentId, $currentUser, $isAdmin);
+        $delResult = CommentService::deleteComment($book, $slug, $commentId, $currentUser, $canModerate ?? $isAdmin);
 
         if (!empty($delResult['success']) && class_exists('\Qwiki\Core\AuditLogger')) {
             AuditLogger::log('content', 'comment_delete', 200, [
