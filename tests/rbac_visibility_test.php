@@ -201,6 +201,57 @@ assertTest(in_array('review', $reviewerChatSlugs, true), 'WikiChat reviewer/edit
 assertTest(in_array('arch', $reviewerChatSlugs, true), 'WikiChat reviewer/editor sees archived');
 assertTest(!in_array('secret', $reviewerChatSlugs, true), 'WikiChat reviewer/editor does not see admin_only');
 
+// ----------------------------------------------------
+// 4. Navigation::isNodeAdminOnly() & findChapterByIdentifier()
+// ----------------------------------------------------
+echo "\n--- 4. Navigation::isNodeAdminOnly() & Path Normalization ---\n";
+
+$adminCheckBooks = [
+    [
+        'id' => 'public-root',
+        'title' => 'Public Root',
+        'type' => 'folder',
+        'visibility' => 'public',
+        'items' => [
+            ['title' => 'Pub', 'slug' => 'pub-leaf', 'type' => 'markdown', 'file' => 'content/public-root/pub-leaf.md', 'shareKey' => 'sk-pub'],
+            ['title' => 'Direct Secret', 'slug' => 'secret-leaf', 'type' => 'markdown', 'file' => 'content/public-root/secret-leaf.md', 'visibility' => 'admin_only', 'shareKey' => 'sk-sec'],
+            [
+                'id' => 'admin-sub',
+                'title' => 'Admin Subfolder',
+                'type' => 'folder',
+                'visibility' => 'admin_only',
+                'items' => [
+                    ['title' => 'Inherited Secret', 'slug' => 'inherited-leaf', 'type' => 'markdown', 'file' => 'content/public-root/admin-sub/inherited.md', 'visibility' => 'public', 'shareKey' => 'sk-inh'],
+                ],
+            ],
+        ],
+    ],
+    [
+        'id' => 'admin-root',
+        'title' => 'Admin Root',
+        'type' => 'folder',
+        'visibility' => 'admin_only',
+        'items' => [
+            ['title' => 'Root Child', 'slug' => 'root-child', 'type' => 'markdown', 'file' => 'content/admin-root/root-child.md', 'visibility' => 'public'],
+            ['title' => 'Root Link', 'slug' => 'root-child-link', 'type' => 'link', 'url' => 'https://example.com'],
+        ],
+    ],
+];
+
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'public-root') === false, 'isNodeAdminOnly false for public book');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'pub-leaf') === false, 'isNodeAdminOnly false for public leaf slug');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'content/public-root/pub-leaf.md') === false, 'isNodeAdminOnly false for public leaf file');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'secret-leaf') === true, 'isNodeAdminOnly true for direct admin_only slug');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, './content/public-root//secret-leaf.md') === true, 'isNodeAdminOnly normalizes ./ and // on file paths');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'sk-sec') === true, 'isNodeAdminOnly true for direct admin_only shareKey');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'admin-sub') === true, 'isNodeAdminOnly true for admin_only subfolder id');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'inherited-leaf') === true, 'isNodeAdminOnly true for public leaf inside admin_only subfolder');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'content/public-root/admin-sub/inherited.md') === true, 'isNodeAdminOnly true for file inside admin_only subfolder');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'admin-root') === true, 'isNodeAdminOnly true for admin_only root book');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'root-child') === true, 'isNodeAdminOnly true for public doc inside admin_only root book');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'root-child-link') === true, 'isNodeAdminOnly true for link inside admin_only root book');
+assertTest(Navigation::findChapterByIdentifier($adminCheckBooks, './content/public-root//secret-leaf.md') !== null, 'findChapterByIdentifier matches normalized relative path');
+
 // Cleanup
 @unlink($tempDir . '/content/pub.md');
 @unlink($tempDir . '/content/draft.md');

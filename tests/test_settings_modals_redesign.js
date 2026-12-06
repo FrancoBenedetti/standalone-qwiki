@@ -74,6 +74,8 @@ class MockExtManager {
     }
 }
 $extManager = new MockExtManager(${commentsEnabled ? 'true' : 'false'}, ${talkEnabled ? 'true' : 'false'});
+$isAdmin = true;
+$caps = ['canPublish' => true, 'canManageStructure' => true];
 
 require __DIR__ . '/templates/modals/edit_chapter.php';
 `;
@@ -173,6 +175,7 @@ class MockExtManager {
     }
 }
 $extManager = new MockExtManager(${commentsEnabled ? 'true' : 'false'}, ${talkEnabled ? 'true' : 'false'});
+$isAdmin = true;
 
 require __DIR__ . '/templates/modals/edit_category.php';
 `;

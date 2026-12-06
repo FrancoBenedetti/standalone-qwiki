@@ -533,6 +533,348 @@ assertTest(!empty($res['success']), 'creator get_or_create_share_key on draft-do
 $res = callAdminApi($tempDir, 'creator', ['action' => 'get_or_create_share_key', 'slug' => 'arch-doc']);
 assertTest(empty($res['success']), 'creator get_or_create_share_key on archived doc rejected');
 
+// -------------------------------------------------------------------------
+// 8. Critical #1: reorder_tree Preserves & Protects admin_only Nodes
+// -------------------------------------------------------------------------
+echo "\n--- 8. Critical #1: reorder_tree admin_only Preservation & Validation ---\n";
+$regDir = sys_get_temp_dir() . '/qwiki_rbac_reg_' . uniqid();
+@mkdir($regDir . '/content/admin-book/admin-sub', 0755, true);
+@mkdir($regDir . '/content/pub-cat/sub-cat', 0755, true);
+@mkdir($regDir . '/content/pub-cat/admin-sub-folder', 0755, true);
+@mkdir($regDir . '/content/logged-cat', 0755, true);
+
+file_put_contents($regDir . '/content/admin-book/admin-doc.md', "# Secret Admin Doc\n");
+file_put_contents($regDir . '/content/admin-book/admin-sub/deep-doc.md', "# Deep Admin Doc\n");
+file_put_contents($regDir . '/content/pub-cat/pub-doc.md', "# Public Doc\n");
+file_put_contents($regDir . '/content/pub-cat/hidden-in-pub.md', "# Secret Hidden In Pub\n");
+file_put_contents($regDir . '/content/pub-cat/protected-doc.md', "# Protected Doc\n");
+file_put_contents($regDir . '/content/pub-cat/sub-cat/sub-visible.md', "# Sub Visible\n");
+file_put_contents($regDir . '/content/pub-cat/sub-cat/sub-admin-doc.md', "# Sub Admin Doc\n");
+file_put_contents($regDir . '/content/pub-cat/admin-sub-folder/leaf.md', "# Leaf Inside Admin Sub\n");
+file_put_contents($regDir . '/content/logged-cat/logged-doc.md', "# Logged Doc\n");
+file_put_contents($regDir . '/content/logged-cat/arch-doc.md', "# Archived Doc\n");
+file_put_contents($regDir . '/content/logged-cat/orphan-upload.md', "# Orphan File On Disk\n");
+
+$regBooks = [
+    [
+        'id' => 'admin-book',
+        'title' => 'Admin Secret Book',
+        'folder' => 'admin-book',
+        'visibility' => 'admin_only',
+        'items' => [
+            ['title' => 'Admin Doc', 'slug' => 'admin-doc', 'type' => 'markdown', 'file' => 'content/admin-book/admin-doc.md', 'status' => 'published'],
+            ['title' => 'Admin Remote', 'slug' => 'admin-remote', 'type' => 'remote', 'url' => 'https://example.com/share', 'readOnly' => true, 'editable' => false, 'status' => 'published'],
+            [
+                'id' => 'admin-sub',
+                'title' => 'Admin Sub',
+                'type' => 'folder',
+                'folder' => 'admin-book/admin-sub',
+                'items' => [
+                    ['title' => 'Deep Admin Doc', 'slug' => 'deep-doc', 'type' => 'markdown', 'file' => 'content/admin-book/admin-sub/deep-doc.md', 'status' => 'published'],
+                ],
+            ],
+        ],
+    ],
+    [
+        'title' => 'Admin Root Link',
+        'slug' => 'admin-root-link',
+        'type' => 'link',
+        'url' => 'https://secret-root.example.com',
+        'visibility' => 'admin_only',
+    ],
+    [
+        'id' => 'pub-cat',
+        'title' => 'Public Category',
+        'folder' => 'pub-cat',
+        'visibility' => 'public',
+        'items' => [
+            ['title' => 'Public Doc', 'slug' => 'pub-doc', 'type' => 'markdown', 'file' => 'content/pub-cat/pub-doc.md', 'status' => 'published'],
+            ['title' => 'Secret Admin Title', 'slug' => 'hidden-in-pub', 'type' => 'markdown', 'file' => 'content/pub-cat/hidden-in-pub.md', 'status' => 'published', 'visibility' => 'admin_only'],
+            ['title' => 'Protected Doc', 'slug' => 'protected-doc', 'type' => 'markdown', 'file' => 'content/pub-cat/protected-doc.md', 'status' => 'published', 'readOnly' => true],
+            [
+                'id' => 'sub-cat',
+                'title' => 'Visible Sub',
+                'type' => 'folder',
+                'folder' => 'pub-cat/sub-cat',
+                'visibility' => 'public',
+                'items' => [
+                    ['title' => 'Sub Visible', 'slug' => 'sub-visible', 'type' => 'markdown', 'file' => 'content/pub-cat/sub-cat/sub-visible.md', 'status' => 'published'],
+                    ['title' => 'Sub Admin Doc', 'slug' => 'sub-admin-doc', 'type' => 'markdown', 'file' => 'content/pub-cat/sub-cat/sub-admin-doc.md', 'status' => 'published', 'visibility' => 'admin_only'],
+                    ['title' => 'Sub Admin Link', 'slug' => 'sub-admin-link', 'type' => 'link', 'url' => 'https://internal.example.com', 'visibility' => 'admin_only'],
+                ],
+            ],
+            [
+                'id' => 'admin-sub-folder',
+                'title' => 'Admin Sub Folder',
+                'type' => 'folder',
+                'folder' => 'pub-cat/admin-sub-folder',
+                'visibility' => 'admin_only',
+                'items' => [
+                    ['title' => 'Leaf Inside Admin Sub', 'slug' => 'leaf-inside-admin-sub', 'type' => 'markdown', 'file' => 'content/pub-cat/admin-sub-folder/leaf.md', 'status' => 'published', 'visibility' => 'public'],
+                ],
+            ],
+        ],
+    ],
+    [
+        'id' => 'logged-cat',
+        'title' => 'Logged Category',
+        'folder' => 'logged-cat',
+        'visibility' => 'logged_in',
+        'items' => [
+            ['title' => 'Logged Doc', 'slug' => 'logged-doc', 'type' => 'markdown', 'file' => 'content/logged-cat/logged-doc.md', 'status' => 'published'],
+            ['title' => 'Archived Doc', 'slug' => 'arch-doc', 'type' => 'markdown', 'file' => 'content/logged-cat/arch-doc.md', 'status' => 'archived'],
+            ['title' => 'Nav Link', 'slug' => 'nav-link', 'type' => 'link', 'url' => 'https://docs.example.com'],
+        ],
+    ],
+];
+
+$regCfg = [
+    'siteTitle' => 'RBAC Regression Test',
+    'books' => $regBooks,
+    'users' => [
+        ['username' => 'user_creator', 'role' => 'creator', 'passwordHash' => 'x'],
+        ['username' => 'user_reviewer', 'role' => 'reviewer', 'passwordHash' => 'x'],
+        ['username' => 'user_editor', 'role' => 'editor', 'passwordHash' => 'x'],
+        ['username' => 'user_admin', 'role' => 'admin', 'passwordHash' => 'x'],
+    ],
+    'allowPublicRead' => true,
+];
+file_put_contents($regDir . '/qwiki.json', json_encode($regCfg, JSON_PRETTY_PRINT));
+
+// 8a. Rejections for editor reorder_tree BEFORE mutating anything
+$beforeJson = file_get_contents($regDir . '/qwiki.json');
+
+$res = callAdminApi($regDir, 'editor', [
+    'action' => 'reorder_tree',
+    'tree' => json_encode([
+        ['id' => 'pub-cat', 'items' => [
+            ['slug' => 'pub-doc', 'visibility' => 'admin_only'],
+            ['id' => 'sub-cat', 'items' => [['slug' => 'sub-visible']]],
+        ]],
+        ['id' => 'logged-cat', 'items' => [['slug' => 'logged-doc'], ['slug' => 'arch-doc'], ['slug' => 'nav-link']]],
+    ]),
+]);
+assertTest(empty($res['success']), 'editor reorder_tree rejects node with visibility=admin_only');
+assertTest(file_get_contents($regDir . '/qwiki.json') === $beforeJson, 'qwiki.json untouched after forged visibility rejection');
+
+$res = callAdminApi($regDir, 'editor', [
+    'action' => 'reorder_tree',
+    'tree' => json_encode([
+        ['id' => 'admin-book', 'items' => []],
+        ['id' => 'pub-cat', 'items' => [['slug' => 'pub-doc'], ['id' => 'sub-cat', 'items' => [['slug' => 'sub-visible']]]]],
+        ['id' => 'logged-cat', 'items' => [['slug' => 'logged-doc'], ['slug' => 'arch-doc'], ['slug' => 'nav-link']]],
+    ]),
+]);
+assertTest(empty($res['success']), 'editor reorder_tree rejects referencing admin_only category id');
+assertTest(file_get_contents($regDir . '/qwiki.json') === $beforeJson, 'qwiki.json untouched after admin_only id rejection');
+
+$res = callAdminApi($regDir, 'editor', [
+    'action' => 'reorder_tree',
+    'tree' => json_encode([
+        ['id' => 'pub-cat', 'items' => [['slug' => 'hidden-in-pub'], ['id' => 'sub-cat', 'items' => [['slug' => 'sub-visible']]]]],
+        ['id' => 'logged-cat', 'items' => [['slug' => 'logged-doc'], ['slug' => 'arch-doc'], ['slug' => 'nav-link']]],
+    ]),
+]);
+assertTest(empty($res['success']), 'editor reorder_tree rejects referencing admin_only doc slug');
+
+$res = callAdminApi($regDir, 'editor', [
+    'action' => 'reorder_tree',
+    'tree' => json_encode([
+        ['id' => 'pub-cat', 'items' => [['slug' => 'pub-doc']]],
+        ['id' => 'logged-cat', 'items' => [['slug' => 'logged-doc'], ['slug' => 'arch-doc'], ['slug' => 'nav-link'], ['slug' => 'sub-visible']]],
+    ]),
+]);
+assertTest(empty($res['success']), 'editor reorder_tree rejects omitting visible sub-cat that owns admin_only children');
+assertTest(file_exists($regDir . '/content/pub-cat/sub-cat/sub-visible.md'), 'sub-visible.md NOT moved when omitting parent fails validation');
+
+// 8b. Valid editor reorder_tree: swap logged-cat before pub-cat and move sub-visible out of sub-cat
+$res = callAdminApi($regDir, 'editor', [
+    'action' => 'reorder_tree',
+    'tree' => json_encode([
+        ['id' => 'logged-cat', 'items' => [
+            ['slug' => 'logged-doc'],
+            ['slug' => 'arch-doc'],
+            ['slug' => 'nav-link'],
+            ['slug' => 'sub-visible'],
+        ]],
+        ['id' => 'pub-cat', 'items' => [
+            ['slug' => 'pub-doc'],
+            ['slug' => 'protected-doc'],
+            ['id' => 'sub-cat', 'items' => []],
+        ]],
+    ]),
+]);
+assertTest(!empty($res['success']), 'editor reorder_tree succeeds on visible-only tree', json_encode($res));
+
+$afterCfg = json_decode(file_get_contents($regDir . '/qwiki.json'), true);
+$rootKeys = array_map(fn($b) => $b['id'] ?? ($b['slug'] ?? ''), $afterCfg['books'] ?? []);
+assertTest($rootKeys === ['admin-book', 'admin-root-link', 'logged-cat', 'pub-cat'], 'editor reorder_tree preserves admin_only root book & link in place and reorders visible books', json_encode($rootKeys));
+assertTest(Navigation::findChapterBySlug($afterCfg['books'], 'admin-doc') !== null, 'admin-doc preserved inside admin-book');
+assertTest(Navigation::findChapterBySlug($afterCfg['books'], 'deep-doc') !== null, 'deep-doc preserved inside admin-sub');
+assertTest(Navigation::findChapterBySlug($afterCfg['books'], 'hidden-in-pub') !== null, 'hidden-in-pub preserved inside pub-cat');
+assertTest(Navigation::findChapterBySlug($afterCfg['books'], 'sub-admin-doc') !== null, 'sub-admin-doc preserved inside emptied sub-cat');
+assertTest(Navigation::findChapterByIdentifier($afterCfg['books'], 'sub-admin-link') !== null, 'sub-admin-link preserved inside emptied sub-cat');
+assertTest(Navigation::findChapterBySlug($afterCfg['books'], 'leaf-inside-admin-sub') !== null, 'leaf-inside-admin-sub preserved inside admin-sub-folder');
+$movedParent = null;
+$movedDoc = Navigation::findChapterBySlug($afterCfg['books'], 'sub-visible', $movedParent);
+assertTest($movedDoc !== null && ($movedParent['id'] ?? '') === 'logged-cat', 'sub-visible moved cleanly to logged-cat');
+
+// 8c. Admin reorder_tree CAN move admin-book
+$adminBooksTree = $afterCfg['books'];
+$first = array_shift($adminBooksTree);
+$adminBooksTree[] = $first;
+$res = callAdminApi($regDir, 'admin', [
+    'action' => 'reorder_tree',
+    'tree' => json_encode($adminBooksTree),
+]);
+assertTest(!empty($res['success']), 'admin reorder_tree allowed to reorder admin_only books', json_encode($res));
+
+// -------------------------------------------------------------------------
+// 9. Critical #3: admin_only, archived & readOnly Guards Across api/admin.php
+// -------------------------------------------------------------------------
+echo "\n--- 9. Critical #3: api/admin.php admin_only, archived & readOnly Guards ---\n";
+
+// edit_book
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_book', 'bookId' => 'admin-book', 'title' => 'Hacked Admin Book']);
+assertTest(empty($res['success']), 'editor edit_book rejected on admin_only root book');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_book', 'bookId' => 'admin-sub-folder', 'title' => 'Hacked Admin Sub']);
+assertTest(empty($res['success']), 'editor edit_book rejected on admin_only subfolder');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_book', 'bookId' => 'logged-cat', 'title' => 'Escalated', 'visibility' => 'admin_only']);
+assertTest(empty($res['success']), 'editor edit_book rejected when setting visibility=admin_only');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_book', 'bookId' => 'logged-cat', 'title' => 'Logged Category Updated']);
+assertTest(!empty($res['success']), 'editor edit_book succeeds on logged-cat when visibility omitted', json_encode($res));
+$cfgNow = json_decode(file_get_contents($regDir . '/qwiki.json'), true);
+$loggedCatNode = Navigation::findCategoryById($cfgNow['books'], 'logged-cat');
+assertTest(($loggedCatNode['visibility'] ?? '') === 'logged_in', 'editor edit_book omitting visibility preserves logged_in instead of resetting to public');
+
+// edit_chapter
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_chapter', 'slug' => 'hidden-in-pub', 'title' => 'Hacked', 'type' => 'markdown']);
+assertTest(empty($res['success']), 'editor edit_chapter rejected on direct admin_only chapter');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_chapter', 'slug' => 'leaf-inside-admin-sub', 'title' => 'Hacked Leaf', 'type' => 'markdown']);
+assertTest(empty($res['success']), 'editor edit_chapter rejected on chapter inside admin_only subfolder');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_chapter', 'slug' => 'logged-doc', 'title' => 'Logged Doc', 'type' => 'markdown', 'targetBookId' => 'admin-book']);
+assertTest(empty($res['success']), 'editor edit_chapter rejected when moving doc into admin_only book');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_chapter', 'slug' => 'logged-doc', 'title' => 'Logged Doc', 'type' => 'markdown', 'targetBookId' => 'admin-sub-folder']);
+assertTest(empty($res['success']), 'editor edit_chapter rejected when moving doc into admin_only subfolder');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_chapter', 'slug' => 'logged-doc', 'title' => 'Logged Doc', 'type' => 'markdown', 'visibility' => 'admin_only']);
+assertTest(empty($res['success']), 'editor edit_chapter rejected when setting visibility=admin_only');
+
+// set_chapter_status
+$res = callAdminApi($regDir, 'editor', ['action' => 'set_chapter_status', 'slug' => 'hidden-in-pub', 'status' => 'draft']);
+assertTest(empty($res['success']), 'editor set_chapter_status rejected on admin_only doc');
+$res = callAdminApi($regDir, 'editor', ['action' => 'set_chapter_status', 'file' => './content/pub-cat/admin-sub-folder/leaf.md', 'status' => 'draft']);
+assertTest(empty($res['success']), 'editor set_chapter_status rejected via ./ obfuscated file path in admin_only folder');
+
+// save_markdown
+$hiddenOrig = file_get_contents($regDir . '/content/pub-cat/hidden-in-pub.md');
+$res = callAdminApi($regDir, 'editor', ['action' => 'save_markdown', 'slug' => 'hidden-in-pub', 'file' => 'content/pub-cat/hidden-in-pub.md', 'content' => 'OVERWRITE']);
+assertTest(empty($res['success']), 'editor save_markdown rejected on admin_only slug');
+$res = callAdminApi($regDir, 'editor', ['action' => 'save_markdown', 'file' => './content/pub-cat//hidden-in-pub.md', 'content' => 'OVERWRITE']);
+assertTest(empty($res['success']), 'editor save_markdown rejected via ./ and // path obfuscation on admin_only file');
+$res = callAdminApi($regDir, 'editor', ['action' => 'save_markdown', 'file' => 'content/pub-cat/admin-sub-folder/leaf.md', 'content' => 'OVERWRITE']);
+assertTest(empty($res['success']), 'editor save_markdown rejected on leaf inside admin_only subfolder');
+assertTest(file_get_contents($regDir . '/content/pub-cat/hidden-in-pub.md') === $hiddenOrig, 'admin_only markdown file untouched on disk');
+$res = callAdminApi($regDir, 'creator', ['action' => 'save_markdown', 'file' => './content/pub-cat/protected-doc.md', 'content' => 'OVERWRITE']);
+assertTest(empty($res['success']), 'creator save_markdown rejected on readOnly doc via ./ path obfuscation');
+
+// lock_acquire, lock_heartbeat, lock_release
+$res = callAdminApi($regDir, 'editor', ['action' => 'lock_acquire', 'file' => './content/pub-cat/hidden-in-pub.md', 'tab_id' => 't1']);
+assertTest(empty($res['success']), 'editor lock_acquire rejected on obfuscated admin_only file');
+$res = callAdminApi($regDir, 'editor', ['action' => 'lock_heartbeat', 'file' => 'content/pub-cat/admin-sub-folder/leaf.md', 'tab_id' => 't1']);
+assertTest(empty($res['success']), 'editor lock_heartbeat rejected on leaf inside admin_only subfolder');
+$res = callAdminApi($regDir, 'editor', ['action' => 'lock_release', 'file' => 'content/pub-cat/hidden-in-pub.md', 'tab_id' => 't1']);
+assertTest(empty($res['success']), 'editor lock_release rejected on admin_only file');
+$res = callAdminApi($regDir, 'creator', ['action' => 'lock_acquire', 'file' => 'content/logged-cat/arch-doc.md', 'tab_id' => 't1']);
+assertTest(empty($res['success']), 'creator lock_acquire rejected on archived file');
+$res = callAdminApi($regDir, 'creator', ['action' => 'lock_heartbeat', 'file' => 'content/logged-cat/arch-doc.md', 'tab_id' => 't1']);
+assertTest(empty($res['success']), 'creator lock_heartbeat rejected on archived file');
+$res = callAdminApi($regDir, 'creator', ['action' => 'lock_release', 'file' => 'content/logged-cat/arch-doc.md', 'tab_id' => 't1']);
+assertTest(empty($res['success']), 'creator lock_release rejected on archived file');
+
+// add_book, create_markdown, add_gdoc, add_link, add_remote, refresh_remote_cache
+$res = callAdminApi($regDir, 'editor', ['action' => 'add_book', 'title' => 'Sub Under Admin', 'parentId' => 'admin-book']);
+assertTest(empty($res['success']), 'editor add_book under admin_only book rejected');
+$res = callAdminApi($regDir, 'editor', ['action' => 'create_markdown', 'bookId' => 'admin-sub-folder', 'title' => 'Sneaky Note']);
+assertTest(empty($res['success']), 'editor create_markdown inside admin_only subfolder rejected');
+$res = callAdminApi($regDir, 'editor', ['action' => 'add_gdoc', 'bookId' => 'admin-book', 'title' => 'Sneaky GDoc', 'url' => 'https://docs.google.com/document/d/e/test/pub']);
+assertTest(empty($res['success']), 'editor add_gdoc inside admin_only book rejected');
+$res = callAdminApi($regDir, 'editor', ['action' => 'add_link', 'bookId' => 'admin-book', 'title' => 'Sneaky Link', 'url' => 'https://example.com']);
+assertTest(empty($res['success']), 'editor add_link inside admin_only book rejected');
+$res = callAdminApi($regDir, 'editor', ['action' => 'add_remote', 'bookId' => 'admin-book', 'title' => 'Sneaky Remote', 'url' => 'http://127.0.0.1/share']);
+assertTest(empty($res['success']) && stripos($res['error'] ?? '', 'Unauthorized') !== false, 'editor add_remote inside admin_only book rejected before URL fetch', json_encode($res));
+$res = callAdminApi($regDir, 'editor', ['action' => 'refresh_remote_cache', 'slug' => 'admin-remote']);
+assertTest(empty($res['success']) && stripos($res['error'] ?? '', 'Unauthorized') !== false, 'editor refresh_remote_cache on admin_only doc rejected', json_encode($res));
+
+// replace_document_file & upload_file on admin_only / archived
+$tmpRepl1 = tempnam(sys_get_temp_dir(), 'qwiki_repl_');
+file_put_contents($tmpRepl1, "# Replaced Attempt\n");
+$filePayload = ['document' => ['name' => 'attempt.md', 'type' => 'text/markdown', 'tmp_name' => $tmpRepl1, 'error' => UPLOAD_ERR_OK, 'size' => filesize($tmpRepl1)]];
+$res = callAdminApi($regDir, 'editor', ['action' => 'replace_document_file', 'slug' => 'hidden-in-pub'], [], $filePayload);
+assertTest(empty($res['success']), 'editor replace_document_file rejected on admin_only doc');
+$res = callAdminApi($regDir, 'creator', ['action' => 'replace_document_file', 'slug' => 'arch-doc'], [], $filePayload);
+assertTest(empty($res['success']), 'creator replace_document_file rejected on archived doc');
+$res = callAdminApi($regDir, 'editor', ['action' => 'upload_file', 'bookId' => 'admin-sub-folder', 'title' => 'Uploaded In Secret'], [], $filePayload);
+assertTest(empty($res['success']), 'editor upload_file into admin_only folder rejected');
+$res = callAdminApi($regDir, 'editor', ['action' => 'upload_file', 'bookId' => 'pub-cat', 'title' => 'Hidden In Pub'], [], $filePayload);
+assertTest(!empty($res['conflict']) && !empty($res['isProtected']) && ($res['existingTitle'] ?? '') !== 'Secret Admin Title', 'editor upload_file conflict against admin_only doc marks protected and omits admin_only title', json_encode($res));
+$res = callAdminApi($regDir, 'editor', ['action' => 'upload_file', 'bookId' => 'pub-cat', 'title' => 'Hidden In Pub', 'conflictAction' => 'replace'], [], $filePayload);
+assertTest(empty($res['success']), 'editor upload_file conflictAction=replace rejected on admin_only doc');
+@unlink($tmpRepl1);
+
+// delete_chapter
+$res = callAdminApi($regDir, 'editor', ['action' => 'delete_chapter', 'bookId' => 'pub-cat', 'slug' => 'hidden-in-pub']);
+assertTest(empty($res['success']), 'editor delete_chapter rejected on admin_only doc');
+$res = callAdminApi($regDir, 'editor', ['action' => 'delete_chapter', 'bookId' => 'pub-cat', 'slug' => 'leaf-inside-admin-sub']);
+assertTest(empty($res['success']), 'editor delete_chapter rejected on leaf inside admin_only subfolder');
+$res = callAdminApi($regDir, 'editor', ['action' => 'delete_chapter', 'bookId' => 'pub-cat', 'slug' => 'sub-admin-link']);
+assertTest(empty($res['success']), 'editor delete_chapter rejected on admin_only link');
+
+// -------------------------------------------------------------------------
+// 10. Important #4: Hyperlink Management Scoped to canManageStructure()
+// -------------------------------------------------------------------------
+echo "\n--- 10. Important #4: Hyperlink Management RBAC ---\n";
+$res = callAdminApi($regDir, 'creator', ['action' => 'edit_chapter', 'slug' => 'nav-link', 'title' => 'Hijacked Link', 'type' => 'link', 'url' => 'https://evil.example']);
+assertTest(empty($res['success']), 'creator blocked from edit_chapter on link item');
+$res = callAdminApi($regDir, 'reviewer', ['action' => 'edit_chapter', 'slug' => 'nav-link', 'title' => 'Hijacked Link', 'type' => 'link', 'url' => 'https://evil.example']);
+assertTest(empty($res['success']), 'reviewer blocked from edit_chapter on link item');
+$res = callAdminApi($regDir, 'reviewer', ['action' => 'edit_chapter', 'slug' => 'logged-doc', 'title' => 'Converted Link', 'type' => 'link', 'url' => 'https://evil.example']);
+assertTest(empty($res['success']), 'reviewer blocked from converting document to type=link');
+$res = callAdminApi($regDir, 'reviewer', ['action' => 'delete_chapter', 'bookId' => 'logged-cat', 'slug' => 'nav-link']);
+assertTest(empty($res['success']), 'reviewer blocked from deleting link item');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_chapter', 'slug' => 'nav-link', 'title' => 'Nav Link Updated', 'type' => 'link', 'url' => 'https://docs.example.org']);
+assertTest(!empty($res['success']), 'editor allowed to edit link item', json_encode($res));
+$res = callAdminApi($regDir, 'editor', ['action' => 'delete_chapter', 'bookId' => 'logged-cat', 'slug' => 'nav-link']);
+assertTest(!empty($res['success']), 'editor allowed to delete link item', json_encode($res));
+
+// -------------------------------------------------------------------------
+// 11. Important #6: upload_file Orphan-Replacement Uses resolve_creation_status()
+// -------------------------------------------------------------------------
+echo "\n--- 11. Important #6: upload_file Orphan-Replacement Status ---\n";
+$tmpOrphan = tempnam(sys_get_temp_dir(), 'qwiki_orphan_');
+file_put_contents($tmpOrphan, "# Reindexed Orphan Content\n");
+$res = callAdminApi($regDir, 'creator', [
+    'action' => 'upload_file',
+    'bookId' => 'logged-cat',
+    'title' => 'Orphan Upload',
+    'conflictAction' => 'replace',
+    'status' => 'published',
+], [], [
+    'document' => [
+        'name' => 'orphan-upload.md',
+        'type' => 'text/markdown',
+        'tmp_name' => $tmpOrphan,
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($tmpOrphan),
+    ],
+]);
+@unlink($tmpOrphan);
+assertTest(!empty($res['success']), 'creator upload_file orphan-replacement succeeds', json_encode($res));
+$cfgAfterOrphan = json_decode(file_get_contents($regDir . '/qwiki.json'), true);
+$orphanCh = Navigation::findChapterBySlug($cfgAfterOrphan['books'], 'orphan-upload');
+assertTest($orphanCh !== null && ($orphanCh['status'] ?? '') === 'draft', 'creator orphan-replacement forces status=draft despite status=published param', json_encode($orphanCh));
+
+shell_exec('rm -rf ' . escapeshellarg($regDir));
+
 // Cleanup
 shell_exec('rm -rf ' . escapeshellarg($tempDir));
 
