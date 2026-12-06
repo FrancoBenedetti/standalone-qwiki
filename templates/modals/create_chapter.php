@@ -1,5 +1,9 @@
 <?php
+if (!class_exists('\Qwiki\Core\Auth')) {
+    require_once __DIR__ . '/../../lib/Core/Auth.php';
+}
 $extManager = isset($extManager) ? $extManager : \Qwiki\Core\ExtensionManager::getInstance();
+$caps = isset($caps) && is_array($caps) ? $caps : \Qwiki\Core\Auth::getCapabilities();
 ?>
 <!-- Unified Add Document Modal (Dynamic with Extensions) -->
 <div class="modal-overlay" id="chapter-modal">
@@ -24,7 +28,9 @@ $extManager = isset($extManager) ? $extManager : \Qwiki\Core\ExtensionManager::g
             <button type="button" class="tab-btn active" data-tab="tab-create-md">✏️ <?= htmlspecialchars(__('chapter.tab_new_md', 'New Markdown')) ?></button>
             <button type="button" class="tab-btn" data-tab="tab-upload">📁 <?= htmlspecialchars(__('chapter.tab_upload', 'Upload File (MD/PDF)')) ?></button>
             <button type="button" class="tab-btn" data-tab="tab-gdoc">🌐 <?= htmlspecialchars(__('chapter.tab_gdoc', 'Google Doc')) ?></button>
+            <?php if (!empty($caps['canManageStructure'])): ?>
             <button type="button" class="tab-btn" data-tab="tab-link">🔗 <?= htmlspecialchars(__('chapter.tab_link', 'Web Link')) ?></button>
+            <?php endif; ?>
             <button type="button" class="tab-btn" data-tab="tab-remote">🌐 <?= htmlspecialchars(__('chapter.tab_remote', 'Remote Sharelink')) ?></button>
             <?php $extManager->renderAddDocumentTabs(); ?>
         </div>
@@ -97,6 +103,7 @@ $extManager = isset($extManager) ? $extManager : \Qwiki\Core\ExtensionManager::g
                 <button type="submit" class="btn btn-primary" style="width: 100%;"><?= htmlspecialchars(__('chapter.link_gdoc_btn', 'Link Google Doc')) ?></button>
             </form>
 
+            <?php if (!empty($caps['canManageStructure'])): ?>
             <!-- Tab 4: Web Link -->
             <form id="tab-link" class="tab-content">
                 <input type="hidden" name="bookId" value="<?= htmlspecialchars($currentCategoryId) ?>">
@@ -121,6 +128,7 @@ $extManager = isset($extManager) ? $extManager : \Qwiki\Core\ExtensionManager::g
                 </div>
                 <button type="submit" class="btn btn-primary" style="width: 100%;"><?= htmlspecialchars(__('chapter.add_link_btn', 'Add Web Link')) ?></button>
             </form>
+            <?php endif; ?>
 
             <!-- Tab 5: Remote Sharelink Document -->
             <form id="tab-remote" class="tab-content">

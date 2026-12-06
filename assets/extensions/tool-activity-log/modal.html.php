@@ -4,6 +4,7 @@
  *
  * Rendered by ExtensionManager::renderUtilityModals()
  */
+$isActivityAdmin = \Qwiki\Core\Auth::isAdmin();
 ?>
 <div class="modal-overlay" id="modal-activity-log" style="z-index: 1060;">
     <div class="modal-card activity-modal-card" style="max-width: 1100px; width: 95%;">
@@ -23,9 +24,11 @@
             <button type="button" class="activity-nav-tab active" data-tab="stream" id="act-tab-btn-stream">
                 📊 <?= htmlspecialchars(__('ext_activity.tab_stream', 'Activity Stream')) ?>
             </button>
+            <?php if ($isActivityAdmin): ?>
             <button type="button" class="activity-nav-tab" data-tab="settings" id="act-tab-btn-settings">
                 ⚙️ <?= htmlspecialchars(__('ext_activity.tab_settings', 'Logging Settings')) ?>
             </button>
+            <?php endif; ?>
         </div>
 
         <!-- Notification Banner -->
@@ -109,7 +112,9 @@
                 <div class="act-action-group">
                     <button type="button" class="btn btn-outline btn-sm" id="btn-act-refresh" title="<?= htmlspecialchars(__('ext_activity.refresh_title', 'Refresh Log Stream')) ?>">🔄 <?= htmlspecialchars(__('common.refresh', 'Refresh')) ?></button>
                     <button type="button" class="btn btn-primary btn-sm" id="btn-act-export-csv" title="<?= htmlspecialchars(__('ext_activity.export_csv_title', 'Export matching logs as CSV spreadsheet')) ?>">📥 <?= htmlspecialchars(__('ext_form.export_csv', 'Export CSV')) ?></button>
+                    <?php if ($isActivityAdmin): ?>
                     <button type="button" class="btn btn-danger btn-sm" id="btn-act-purge" title="<?= htmlspecialchars(__('ext_activity.purge_title', 'Purge expired log partitions')) ?>" style="background: rgba(239, 68, 68, 0.15); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3);">🗑️ <?= htmlspecialchars(__('ext_activity.purge_btn', 'Purge')) ?></button>
+                    <?php endif; ?>
                 </div>
             </div>
 
@@ -147,6 +152,7 @@
             </div>
         </div>
 
+        <?php if ($isActivityAdmin): ?>
         <!-- 2. SETTINGS VIEW -->
         <div id="act-view-settings" class="activity-tab-view" style="display: none;">
             <p style="color: var(--text-muted); font-size: 0.9rem; margin-top: 0;">
@@ -207,5 +213,6 @@
                 </div>
             </form>
         </div>
+        <?php endif; ?>
     </div>
 </div>

@@ -1495,6 +1495,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
             <?php require $templatesDir . '/modals/create_category.php'; ?>
             <?php require $templatesDir . '/modals/edit_category.php'; ?>
             <?php require $templatesDir . '/modals/delete_category_confirm.php'; ?>
+            <?php require $templatesDir . '/modals/edit_link.php'; ?>
         <?php endif; ?>
 
         <?php if (!empty($caps['canRestoreTrash'])): ?>
@@ -1502,7 +1503,6 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
         <?php endif; ?>
 
         <?php if (!empty($caps['canEditContent'])): ?>
-            <?php require $templatesDir . '/modals/edit_link.php'; ?>
             <?php require $templatesDir . '/modals/create_chapter.php'; ?>
             <?php if ($activeChapter): ?>
                 <?php require $templatesDir . '/modals/edit_chapter.php'; ?>

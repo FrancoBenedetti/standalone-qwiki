@@ -1,6 +1,9 @@
 <?php
 use Qwiki\Core\ExtensionManager;
 
+if (!class_exists('\Qwiki\Core\Auth')) {
+    require_once __DIR__ . '/../../lib/Core/Auth.php';
+}
 $extManager = isset($extManager) ? $extManager : ExtensionManager::getInstance();
 $caps = isset($caps) && is_array($caps) ? $caps : \Qwiki\Core\Auth::getCapabilities();
 $isAdmin = isset($isAdmin) ? (bool)$isAdmin : \Qwiki\Core\Auth::isAdmin();
@@ -103,17 +106,26 @@ if (!in_array($activeType, ['markdown', 'gdoc', 'pdf'], true) && !isset($enabled
 
 <div class="form-group" style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color);">
 <label class="form-label" for="edit-chapter-status"><?= htmlspecialchars(__('chapter.lifecycle_status', 'Lifecycle Status')) ?></label>
-<?php $curStatus = strtolower($activeChapter['status'] ?? 'published'); ?>
-<select name="status" id="edit-chapter-status" class="form-control">
-<?php if (!empty($caps['canPublish'])): ?>
+<?php
+$curStatus = strtolower($activeChapter['status'] ?? 'published');
+$canPublish = !empty($caps['canPublish']);
+$isStatusLockedForCreator = !$canPublish && in_array($curStatus, ['published', 'archived'], true);
+?>
+<select name="status" id="edit-chapter-status" class="form-control"<?= $isStatusLockedForCreator ? ' disabled' : '' ?>>
+<?php if ($canPublish): ?>
 <option value="published" <?= ($curStatus === 'published') ? 'selected' : '' ?>><?= htmlspecialchars(__('status.published_desc', 'Published (Visible to readers)')) ?></option>
+<?php else: ?>
+<option value="published" disabled<?= ($curStatus === 'published') ? ' selected' : ' hidden' ?>><?= htmlspecialchars(__('status.published_desc', 'Published (Visible to readers)')) ?></option>
 <?php endif; ?>
 <option value="review" <?= ($curStatus === 'review') ? 'selected' : '' ?>><?= htmlspecialchars(__('status.review_desc', 'In Review (Pending approval)')) ?></option>
 <option value="draft" <?= ($curStatus === 'draft') ? 'selected' : '' ?>><?= htmlspecialchars(__('status.draft_desc', 'Draft (Hidden from non-admins)')) ?></option>
-<?php if (!empty($caps['canPublish'])): ?>
+<?php if ($canPublish): ?>
 <option value="archived" <?= ($curStatus === 'archived') ? 'selected' : '' ?>><?= htmlspecialchars(__('status.archived_desc', 'Archived (Hidden from non-admins)')) ?></option>
 <?php endif; ?>
 </select>
+<?php if ($isStatusLockedForCreator): ?>
+<input type="hidden" name="status" id="edit-chapter-status-hidden" value="<?= htmlspecialchars($curStatus) ?>">
+<?php endif; ?>
 <?php if (!empty($activeChapter['statusUpdatedAt'])): ?>
 <small style="color: var(--text-muted); font-size: 0.78rem; margin-top: 0.25rem; display: block;">
 <?= htmlspecialchars(__('chapter.last_status_update', 'Last status update: {date}', ['date' => $activeChapter['statusUpdatedAt']])) ?><?= !empty($activeChapter['statusUpdatedBy']) ? ' ' . htmlspecialchars(__('common.by_user', 'by {user}', ['user' => $activeChapter['statusUpdatedBy']])) : '' ?>

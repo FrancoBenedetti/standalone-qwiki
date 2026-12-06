@@ -12,6 +12,14 @@ use Qwiki\Core\SubwikiManager;
 use Qwiki\Extension\Postbox\Envelope;
 
 require_once __DIR__ . '/Envelope.php';
+if (!class_exists('Qwiki\Core\SubwikiManager')) {
+    foreach ([Config::getBaseDir() . '/lib/Core/SubwikiManager.php', dirname(__DIR__, 3) . '/lib/Core/SubwikiManager.php'] as $subCandidate) {
+        if (file_exists($subCandidate)) {
+            require_once $subCandidate;
+            break;
+        }
+    }
+}
 
 $baseDir = Config::getBaseDir();
 $action = $action ?? ($_REQUEST['action'] ?? '');
@@ -102,17 +110,22 @@ if ($action === 'ext_postbox_count') {
 if ($action === 'ext_postbox_inbox') {
     $envelopes = Envelope::listInboxEnvelopes($baseDir);
     $config = Config::load();
-    $categories = Navigation::getCategoriesHierarchy($config['books'] ?? []);
+    $isAdminUser = Auth::isAdmin();
+    $categories = Navigation::getCategoriesHierarchy($config['books'] ?? [], '', 0, null, $isAdminUser, Auth::isViewer());
+
+    $myWiki = [
+        'title' => $config['title'] ?? 'Standalone Qwiki',
+        'is_subwiki' => Config::isSubwiki()
+    ];
+    if ($isAdminUser) {
+        $myWiki['token'] = Config::getPostboxToken();
+    }
 
     postboxJsonReply([
         'success' => true,
         'envelopes' => $envelopes,
         'categories' => $categories,
-        'my_wiki' => [
-            'title' => $config['title'] ?? 'Standalone Qwiki',
-            'token' => Config::getPostboxToken(),
-            'is_subwiki' => Config::isSubwiki()
-        ]
+        'my_wiki' => $myWiki
     ]);
 }
 
@@ -178,16 +191,28 @@ if ($action === 'ext_postbox_peers') {
         }
     }
 
-    $remotePeers = Config::getPostboxPeers();
+    $isAdminUser = Auth::isAdmin();
+    $rawRemotePeers = Config::getPostboxPeers();
+    $remotePeers = $isAdminUser ? $rawRemotePeers : array_map(static function ($peer) {
+        if (!is_array($peer)) return $peer;
+        return [
+            'id' => $peer['id'] ?? '',
+            'name' => $peer['name'] ?? '',
+            'url' => $peer['url'] ?? '',
+        ];
+    }, $rawRemotePeers);
 
     // Hierarchical Categories for destination / outbox selection
-    $categories = Navigation::getCategoriesHierarchy($config['books'] ?? []);
+    $categories = Navigation::getCategoriesHierarchy($config['books'] ?? [], '', 0, null, $isAdminUser, Auth::isViewer());
 
     // Helper to recursively collect all documents from a node
     $allDocs = [];
-    $collectDocs = function($items, $currentBookId, $currentCatTitle, $currentCatPath) use (&$collectDocs, &$allDocs) {
+    $collectDocs = function($items, $currentBookId, $currentCatTitle, $currentCatPath) use (&$collectDocs, &$allDocs, $isAdminUser) {
         if (!is_array($items)) return;
         foreach ($items as $item) {
+            if (!$isAdminUser && (($item['visibility'] ?? 'public') === 'admin_only')) {
+                continue;
+            }
             $type = $item['type'] ?? 'markdown';
             if ($type === 'folder') {
                 $subId = $item['id'] ?? $currentBookId;
@@ -212,6 +237,9 @@ if ($action === 'ext_postbox_peers') {
     };
 
     foreach ($config['books'] ?? [] as $book) {
+        if (!$isAdminUser && (($book['visibility'] ?? 'public') === 'admin_only')) {
+            continue;
+        }
         $bookId = $book['id'] ?? '';
         $bookTitle = $book['title'] ?? ($bookId ?: 'Untitled');
         $collectDocs($book['items'] ?? [], $bookId, $bookTitle, $bookTitle);
@@ -230,14 +258,17 @@ if ($action === 'ext_postbox_peers') {
     }
     unset($cat);
 
-    postboxJsonReply([
+    $peersPayload = [
         'success' => true,
         'local_peers' => $localPeers,
         'remote_peers' => $remotePeers,
-        'my_token' => Config::getPostboxToken(),
         'categories' => $categories,
         'documents' => $allDocs
-    ]);
+    ];
+    if ($isAdminUser) {
+        $peersPayload['my_token'] = Config::getPostboxToken();
+    }
+    postboxJsonReply($peersPayload);
 }
 
 // -------------------------------------------------------------
@@ -297,11 +328,16 @@ if ($action === 'ext_postbox_send') {
         return null;
     };
 
+    $isAdminUser = Auth::isAdmin();
+
     if ($mode === 'single') {
         $slug = trim($_POST['slug'] ?? '');
         $bookId = trim($_POST['bookId'] ?? '');
         if (empty($slug)) {
             postboxJsonReply(['success' => false, 'error' => 'No document slug specified.'], 400);
+        }
+        if (!$isAdminUser && (Navigation::isNodeAdminOnly($config['books'] ?? [], $slug) || ($bookId !== '' && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)))) {
+            postboxJsonReply(['success' => false, 'error' => 'Unauthorized: cannot package admin-only documents.'], 403);
         }
         $docNode = $findDocument($config['books'] ?? [], $slug, $bookId);
         if (!$docNode) {
@@ -312,6 +348,9 @@ if ($action === 'ext_postbox_send') {
         $categoryId = trim($_POST['category_id'] ?? '');
         if (empty($categoryId)) {
             postboxJsonReply(['success' => false, 'error' => 'No category specified.'], 400);
+        }
+        if (!$isAdminUser && Navigation::isNodeAdminOnly($config['books'] ?? [], $categoryId)) {
+            postboxJsonReply(['success' => false, 'error' => 'Unauthorized: cannot package admin-only category.'], 403);
         }
 
         // Find category or sub-category node recursively
@@ -330,9 +369,12 @@ if ($action === 'ext_postbox_send') {
 
         $catNode = $findCategoryNode($config['books'] ?? [], $categoryId);
         if ($catNode) {
-            $collectCategoryDocs = function($items) use (&$collectCategoryDocs, &$docsToPackage) {
+            $collectCategoryDocs = function($items) use (&$collectCategoryDocs, &$docsToPackage, $isAdminUser) {
                 if (!is_array($items)) return;
                 foreach ($items as $item) {
+                    if (!$isAdminUser && (($item['visibility'] ?? 'public') === 'admin_only')) {
+                        continue;
+                    }
                     $type = $item['type'] ?? 'markdown';
                     if ($type === 'folder') {
                         $collectCategoryDocs($item['items'] ?? []);
@@ -358,12 +400,25 @@ if ($action === 'ext_postbox_send') {
             $slug = is_array($k) ? ($k['slug'] ?? '') : (string)$k;
             $bookId = is_array($k) ? ($k['bookId'] ?? '') : '';
             if ($slug) {
+                if (!$isAdminUser && (Navigation::isNodeAdminOnly($config['books'] ?? [], $slug) || ($bookId !== '' && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)))) {
+                    postboxJsonReply(['success' => false, 'error' => 'Unauthorized: cannot package admin-only documents.'], 403);
+                }
                 $found = $findDocument($config['books'] ?? [], $slug, $bookId);
                 if ($found) $docsToPackage[] = $found;
             }
         }
         if (empty($docsToPackage)) {
             postboxJsonReply(['success' => false, 'error' => 'None of the selected documents could be found.'], 404);
+        }
+    }
+
+    if (!$isAdminUser) {
+        $docsToPackage = array_values(array_filter($docsToPackage, static function ($d) use ($config) {
+            $dSlug = (string)($d['slug'] ?? '');
+            return $dSlug !== '' && !Navigation::isNodeAdminOnly($config['books'] ?? [], $dSlug);
+        }));
+        if (empty($docsToPackage)) {
+            postboxJsonReply(['success' => false, 'error' => 'Unauthorized: no accessible documents to package.'], 403);
         }
     }
 
@@ -488,17 +543,21 @@ if ($action === 'ext_postbox_accept') {
         postboxJsonReply(['success' => false, 'error' => 'Batch ID and target category are required.'], 400);
     }
 
+    $config = Config::load();
+    if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $targetBookId)) {
+        postboxJsonReply(['success' => false, 'error' => 'Unauthorized: cannot ingest into an admin-only category.'], 403);
+    }
+
     $overrides = [
         'title' => trim($_POST['title'] ?? ''),
         'slug' => trim($_POST['slug'] ?? ''),
         'type' => trim($_POST['type'] ?? ''),
         'description' => trim($_POST['description'] ?? ''),
         'theme' => trim($_POST['theme'] ?? ''),
-        'readOnly' => !empty($_POST['readOnly']),
+        'readOnly' => Auth::isAdmin() ? !empty($_POST['readOnly']) : false,
         'new_category_title' => trim($_POST['new_category_title'] ?? '')
     ];
 
-    $config = Config::load();
     $result = Envelope::ingestDocument($baseDir, $config, $batchId, $docIdentifier, $targetBookId, $overrides);
 
     postboxJsonReply($result, !empty($result['success']) ? 200 : 400);
@@ -523,6 +582,9 @@ if ($action === 'ext_postbox_reject') {
 // 9. SAVE SETTINGS (Token & Peers)
 // -------------------------------------------------------------
 if ($action === 'ext_postbox_save_settings') {
+    if (!Auth::isAdmin()) {
+        postboxJsonReply(['success' => false, 'error' => 'Unauthorized: administrator privileges required.'], 403);
+    }
     if (!empty($_POST['regenerate_token'])) {
         try {
             $newToken = bin2hex(random_bytes(16));
@@ -548,6 +610,9 @@ if ($action === 'ext_postbox_save_settings') {
 // 10. DOWNLOAD DESKTOP TOOLS BUNDLE (ZIP)
 // -------------------------------------------------------------
 if ($action === 'ext_postbox_download_cli') {
+    if (!Auth::isAdmin()) {
+        postboxJsonReply(['success' => false, 'error' => 'Unauthorized: administrator privileges required.'], 403);
+    }
     $zipArchive = new \ZipArchive();
     $tmpZip = tempnam(sys_get_temp_dir(), 'qwiki_cli_') . '.zip';
 

@@ -1,6 +1,7 @@
 {
   "id": "gallery",
   "type": "utility",
+  "requiredCapability": "canEditContent",
   "title": "Image Gallery",
   "icon": "🖼️",
   "placement": "header_menu",

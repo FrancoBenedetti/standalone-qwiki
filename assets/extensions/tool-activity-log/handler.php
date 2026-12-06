@@ -132,6 +132,14 @@ switch ($action) {
         return;
 
     case 'ext_activity_purge_logs':
+        if (!Auth::isAdmin()) {
+            if (!headers_sent()) {
+                http_response_code(403);
+                header('Content-Type: application/json; charset=utf-8');
+            }
+            echo json_encode(['success' => false, 'error' => 'Unauthorized. Administrator privileges required.']);
+            return;
+        }
         $keepDays = isset($_POST['keep_days']) ? max(1, (int)$_POST['keep_days']) : 30;
         $deletedCount = AuditLogger::purgeLogs($keepDays);
 
@@ -146,6 +154,14 @@ switch ($action) {
         return;
 
     case 'ext_activity_save_settings':
+        if (!Auth::isAdmin()) {
+            if (!headers_sent()) {
+                http_response_code(403);
+                header('Content-Type: application/json; charset=utf-8');
+            }
+            echo json_encode(['success' => false, 'error' => 'Unauthorized. Administrator privileges required.']);
+            return;
+        }
         $ipMode = strtolower(trim($_POST['ip_privacy_mode'] ?? 'hash'));
         if (!in_array($ipMode, ['hash', 'masked', 'raw'], true)) {
             $ipMode = 'hash';

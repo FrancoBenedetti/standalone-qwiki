@@ -4,9 +4,11 @@
  * 
  * Included by ExtensionManager::renderUtilityModals()
  */
+use Qwiki\Core\Auth;
 use Qwiki\Core\Config;
 
-$postboxToken = Config::getPostboxToken();
+$isPostboxAdmin = Auth::isAdmin();
+$postboxToken = $isPostboxAdmin ? Config::getPostboxToken() : '';
 $baseUrl = Config::getBaseUrl();
 $endpointUrl = $baseUrl . 'api/admin.php?action=ext_postbox_receive';
 ?>
@@ -31,9 +33,11 @@ $endpointUrl = $baseUrl . 'api/admin.php?action=ext_postbox_receive';
             <button type="button" class="postbox-tab-btn" data-tab="outbox" id="postbox-tab-btn-outbox">
                 <?= htmlspecialchars(__('ext_postbox.tab_outbox', '📤 Send Documents')) ?>
             </button>
+            <?php if ($isPostboxAdmin): ?>
             <button type="button" class="postbox-tab-btn" data-tab="settings" id="postbox-tab-btn-settings">
                 <?= htmlspecialchars(__('ext_postbox.tab_settings', '⚙️ Peers & Settings')) ?>
             </button>
+            <?php endif; ?>
         </div>
 
         <!-- Notification Banner -->
@@ -162,6 +166,7 @@ $endpointUrl = $baseUrl . 'api/admin.php?action=ext_postbox_receive';
             </form>
         </div>
 
+        <?php if ($isPostboxAdmin): ?>
         <!-- TAB 3: PEERS & SETTINGS -->
         <div id="postbox-view-settings" class="postbox-tab-view" style="display: none;">
             <div class="postbox-section-intro">
@@ -264,6 +269,7 @@ $endpointUrl = $baseUrl . 'api/admin.php?action=ext_postbox_receive';
                 </div>
             </div>
         </div>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -339,6 +345,7 @@ $endpointUrl = $baseUrl . 'api/admin.php?action=ext_postbox_receive';
                 <textarea id="postbox-ingest-desc" name="description" class="form-control" style="min-height: 60px;"></textarea>
             </div>
 
+            <?php if ($isPostboxAdmin): ?>
             <!-- Protected / Read-Only Checkbox -->
             <div class="form-group" style="margin-bottom: 1.25rem;">
                 <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
@@ -346,6 +353,7 @@ $endpointUrl = $baseUrl . 'api/admin.php?action=ext_postbox_receive';
                     <span><?= __('ext_postbox.protect_doc_html', '<strong>Protect Document</strong> (Mark as Read-Only / locked against non-admin edits)') ?></span>
                 </label>
             </div>
+            <?php endif; ?>
 
             <!-- Assets Notice -->
             <div id="postbox-ingest-assets-notice" style="display: none; padding: 0.6rem 0.8rem; background: rgba(59, 130, 246, 0.08); border-left: 3px solid #3b82f6; border-radius: 4px; font-size: 0.85rem; margin-bottom: 1.25rem;">

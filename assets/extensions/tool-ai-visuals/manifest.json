@@ -1,6 +1,7 @@
 {
   "id": "ai_visuals",
   "type": "utility",
+  "requiredCapability": "canEditContent",
   "title": "Visual Chart",
   "icon": "✨",
   "placement": "header_menu",

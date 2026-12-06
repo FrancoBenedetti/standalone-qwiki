@@ -1,3 +1,9 @@
+<?php
+if (!class_exists('\Qwiki\Core\Auth')) {
+    require_once __DIR__ . '/../../lib/Core/Auth.php';
+}
+$caps = isset($caps) && is_array($caps) ? $caps : \Qwiki\Core\Auth::getCapabilities();
+?>
 <!-- Edit Hyperlink Modal -->
 <div class="modal-overlay" id="edit-link-modal">
     <div class="modal-card">
@@ -23,7 +29,9 @@
                 <input type="text" name="description" id="edit-link-description" class="form-control">
             </div>
             <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 1.5rem;">
+                <?php if (!empty($caps['canDeleteContent'])): ?>
                 <button type="button" class="btn btn-outline btn-danger-text" id="btn-delete-link">🗑️ <?= htmlspecialchars(__('link.delete_btn', 'Delete Link')) ?></button>
+                <?php endif; ?>
                 <button type="submit" class="btn btn-primary"><?= htmlspecialchars(__('link.save_btn', 'Save Link Changes')) ?></button>
             </div>
         </form>

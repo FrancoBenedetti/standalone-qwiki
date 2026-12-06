@@ -1052,6 +1052,85 @@ class Navigation {
         }
         return true;
     }
+
+    /**
+     * Normalizes a relative file path for consistent tree lookups.
+     */
+    public static function normalizeRelPath(string $path): string {
+        $normalized = str_replace('\\', '/', trim($path));
+        $normalized = preg_replace('#/+#', '/', $normalized);
+        $normalized = ltrim((string)$normalized, '/');
+        while (strpos($normalized, './') === 0) {
+            $normalized = substr($normalized, 2);
+        }
+        return $normalized;
+    }
+
+    /**
+     * Locates a non-folder chapter or link node by slug, shareKey, or relative file path.
+     */
+    public static function findChapterByIdentifier(array $nodes, string $identifier): ?array {
+        $trimmed = trim($identifier);
+        if ($trimmed === '') {
+            return null;
+        }
+        $normTarget = self::normalizeRelPath($trimmed);
+        foreach ($nodes as $node) {
+            if (!is_array($node)) {
+                continue;
+            }
+            if ((!isset($node['type']) || $node['type'] !== 'folder') && !isset($node['id'])) {
+                if (($node['slug'] ?? '') === $trimmed) {
+                    return $node;
+                }
+                if (!empty($node['shareKey']) && ($node['shareKey'] ?? '') === $trimmed) {
+                    return $node;
+                }
+                if (!empty($node['file']) && self::normalizeRelPath((string)$node['file']) === $normTarget) {
+                    return $node;
+                }
+            }
+            if (!empty($node['items']) && is_array($node['items'])) {
+                $found = self::findChapterByIdentifier($node['items'], $identifier);
+                if ($found !== null) {
+                    return $found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns true if the node matching $identifier (category id, chapter/link slug, shareKey, or file path)
+     * or any of its ancestors has visibility === 'admin_only'.
+     */
+    public static function isNodeAdminOnly(array $nodes, string $identifier, bool $inheritedAdminOnly = false): bool {
+        $trimmed = trim($identifier);
+        if ($trimmed === '') {
+            return false;
+        }
+        $normTarget = self::normalizeRelPath($trimmed);
+        foreach ($nodes as $node) {
+            if (!is_array($node)) {
+                continue;
+            }
+            $isAdminOnly = $inheritedAdminOnly || (($node['visibility'] ?? 'public') === 'admin_only');
+            $matchesId = isset($node['id']) && (string)$node['id'] === $trimmed;
+            $matchesSlug = isset($node['slug']) && (string)$node['slug'] === $trimmed;
+            $matchesShareKey = !empty($node['shareKey']) && (string)$node['shareKey'] === $trimmed;
+            $matchesFile = !empty($node['file']) && self::normalizeRelPath((string)$node['file']) === $normTarget;
+
+            if (($matchesId || $matchesSlug || $matchesShareKey || $matchesFile) && $isAdminOnly) {
+                return true;
+            }
+            if (!empty($node['items']) && is_array($node['items'])) {
+                if (self::isNodeAdminOnly($node['items'], $identifier, $isAdminOnly)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 }
 
 

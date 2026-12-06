@@ -1,6 +1,9 @@
 <?php
 use Qwiki\Core\ExtensionManager;
 
+if (!class_exists('\Qwiki\Core\Auth')) {
+    require_once __DIR__ . '/../../lib/Core/Auth.php';
+}
 $extManager = isset($extManager) ? $extManager : ExtensionManager::getInstance();
 $isAdmin = isset($isAdmin) ? (bool)$isAdmin : \Qwiki\Core\Auth::isAdmin();
 $commentsEnabled = $extManager->isExtensionEnabled('comments');
@@ -51,7 +54,9 @@ $talkEnabled = $extManager->isExtensionEnabled('talk');
 <select name="visibility" id="edit-book-visibility-input" class="form-control">
 <option value="public"><?= htmlspecialchars(__('visibility.public', 'Public (Everyone)')) ?></option>
 <option value="logged_in"><?= htmlspecialchars(__('visibility.logged_in', 'Logged In Users Only')) ?></option>
+<?php if ($isAdmin): ?>
 <option value="admin_only"><?= htmlspecialchars(__('visibility.admin_only', 'Admins Only')) ?></option>
+<?php endif; ?>
 </select>
 </div>
 

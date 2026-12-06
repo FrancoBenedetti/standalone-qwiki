@@ -155,27 +155,28 @@ if (!function_exists('safe_move_uploaded_file')) {
     }
 }
 
+// Resolves a relative path to its canonical base-relative path if within $baseDir
+if (!function_exists('resolve_canonical_rel_path')) {
+    function resolve_canonical_rel_path(string $baseDir, string $relPath): string {
+        $trimmed = trim($relPath);
+        if ($trimmed === '') return '';
+        $abs = Config::safePath($baseDir, $trimmed);
+        $realBase = realpath($baseDir);
+        if ($abs && $realBase) {
+            $normAbs = str_replace('\\', '/', $abs);
+            $normBase = rtrim(str_replace('\\', '/', $realBase), '/');
+            if (strpos($normAbs, $normBase . '/') === 0) {
+                return substr($normAbs, strlen($normBase) + 1);
+            }
+        }
+        return Navigation::normalizeRelPath($trimmed);
+    }
+}
+
 // Finds a chapter by slug, shareKey, or file path (read-only)
 if (!function_exists('find_chapter_by_identifier')) {
     function find_chapter_by_identifier(array $nodes, string $identifier): ?array {
-        if ($identifier === '') return null;
-        foreach ($nodes as $node) {
-            if (isset($node['type']) && $node['type'] === 'folder') {
-                if (!empty($node['items']) && is_array($node['items'])) {
-                    $found = find_chapter_by_identifier($node['items'], $identifier);
-                    if ($found !== null) return $found;
-                }
-            } else {
-                if (
-                    ($node['slug'] ?? '') === $identifier ||
-                    (!empty($node['shareKey']) && ($node['shareKey'] ?? '') === $identifier) ||
-                    (!empty($node['file']) && ($node['file'] ?? '') === $identifier)
-                ) {
-                    return $node;
-                }
-            }
-        }
-        return null;
+        return Navigation::findChapterByIdentifier($nodes, $identifier);
     }
 }
 
@@ -476,6 +477,10 @@ switch ($action) {
         $description = trim($_POST['description'] ?? '');
         $rawId = trim($_POST['id'] ?? '');
         $parentId = trim($_POST['parentId'] ?? '');
+        if (!Auth::isAdmin() && !empty($parentId) && Navigation::isNodeAdminOnly($config['books'] ?? [], $parentId)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $allowComments = isset($_POST['allowComments']) ? ($_POST['allowComments'] === '1' || $_POST['allowComments'] === 'true') : false;
         $allowTalk = isset($_POST['allowTalk']) ? ($_POST['allowTalk'] === '1' || $_POST['allowTalk'] === 'true') : false;
         $isExplicitCustom = isset($_POST['isCustomSlug']) ? ($_POST['isCustomSlug'] === '1' || $_POST['isCustomSlug'] === 'true') : !empty($rawId);
@@ -615,10 +620,32 @@ switch ($action) {
         $bookId = $_POST['bookId'] ?? '';
         $title = trim($_POST['title'] ?? '');
         $theme = trim($_POST['theme'] ?? '');
-        $visibility = trim($_POST['visibility'] ?? 'public');
         $description = isset($_POST['description']) ? trim($_POST['description']) : null;
         if (empty($bookId) || empty($title)) {
             echo json_encode(['success' => false, 'error' => 'Category ID and Title are required']);
+            exit;
+        }
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        $existingCategory = Navigation::findCategoryById($config['books'] ?? [], $bookId);
+        if (!$existingCategory) {
+            echo json_encode(['success' => false, 'error' => 'Category not found or save failed']);
+            exit;
+        }
+        $existingVisibility = strtolower(trim((string)($existingCategory['visibility'] ?? 'public')));
+        if (!in_array($existingVisibility, ['public', 'logged_in', 'admin_only'], true)) {
+            $existingVisibility = 'public';
+        }
+        $visibility = (isset($_POST['visibility']) && trim((string)$_POST['visibility']) !== '')
+            ? strtolower(trim((string)$_POST['visibility']))
+            : $existingVisibility;
+        if (!in_array($visibility, ['public', 'logged_in', 'admin_only'], true)) {
+            $visibility = $existingVisibility;
+        }
+        if (!Auth::isAdmin() && $visibility === 'admin_only') {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: only administrators can set admin-only visibility']);
             exit;
         }
 
@@ -854,6 +881,10 @@ switch ($action) {
             echo json_encode(['success' => false, 'error' => 'Category and title are required']);
             exit;
         }
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $baseSlug = Config::makeSlug($title);
         $targetRelDir = get_category_folder($config['books'], $bookId) ?: ('content/' . $bookId);
         $targetAbsDir = $baseDir . '/' . $targetRelDir;
@@ -926,9 +957,23 @@ switch ($action) {
             exit;
         }
         $existingParent = null;
-        $existingChapter = Navigation::findChapterBySlug($config['books'] ?? [], $slug, $existingParent);
+        $existingChapter = null;
+        $existingTopBookId = null;
+        find_chapter_and_parent($config['books'] ?? [], $slug, $existingChapter, $existingParent, $existingTopBookId);
         if (!$existingChapter) {
             echo json_encode(['success' => false, 'error' => 'Document entry not found']);
+            exit;
+        }
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $slug)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        if ((($existingChapter['type'] ?? '') === 'link' || ($_POST['type'] ?? '') === 'link') && !Auth::canManageStructure()) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: only editors or administrators can manage hyperlinks']);
+            exit;
+        }
+        if (!Auth::isAdmin() && isset($_POST['visibility']) && strtolower(trim((string)$_POST['visibility'])) === 'admin_only') {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: only administrators can set admin-only visibility']);
             exit;
         }
         if (is_chapter_archived_for_user($existingChapter)) {
@@ -969,6 +1014,10 @@ switch ($action) {
         $targetBookId = trim($_POST['targetBookId'] ?? '');
         if (!empty($targetBookId) && $targetBookId !== ($existingParent['id'] ?? '') && !Auth::canManageStructure()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized: insufficient permissions to move documents between categories']);
+            exit;
+        }
+        if (!Auth::isAdmin() && !empty($targetBookId) && Navigation::isNodeAdminOnly($config['books'] ?? [], $targetBookId)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: cannot move document into an admin-only category']);
             exit;
         }
         if (isset($_POST['status'])) {
@@ -1258,7 +1307,16 @@ switch ($action) {
             exit;
         }
 
-        $targetChapterForStatus = find_chapter_by_identifier($config['books'] ?? [], $identifier);
+        $resolvedStatusId = (strpos($identifier, '/') !== false || strpos($identifier, '\\') !== false)
+            ? resolve_canonical_rel_path($baseDir, $identifier)
+            : $identifier;
+        if (!Auth::isAdmin() && (Navigation::isNodeAdminOnly($config['books'] ?? [], $identifier) || Navigation::isNodeAdminOnly($config['books'] ?? [], $resolvedStatusId))) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+
+        $targetChapterForStatus = find_chapter_by_identifier($config['books'] ?? [], $resolvedStatusId)
+            ?: find_chapter_by_identifier($config['books'] ?? [], $identifier);
         if (is_chapter_archived_for_user($targetChapterForStatus)) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
@@ -1446,7 +1504,12 @@ switch ($action) {
             exit;
         }
         $file = $_POST['file'] ?? '';
-        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $file);
+        $canonicalLockFile = resolve_canonical_rel_path($baseDir, (string)$file);
+        if (!Auth::isAdmin() && (Navigation::isNodeAdminOnly($config['books'] ?? [], (string)$file) || Navigation::isNodeAdminOnly($config['books'] ?? [], $canonicalLockFile))) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $canonicalLockFile) ?: find_chapter_by_identifier($config['books'] ?? [], (string)$file);
         if (is_chapter_archived_for_user($lockChapter)) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
@@ -1465,7 +1528,12 @@ switch ($action) {
             exit;
         }
         $file = $_POST['file'] ?? '';
-        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $file);
+        $canonicalLockFile = resolve_canonical_rel_path($baseDir, (string)$file);
+        if (!Auth::isAdmin() && (Navigation::isNodeAdminOnly($config['books'] ?? [], (string)$file) || Navigation::isNodeAdminOnly($config['books'] ?? [], $canonicalLockFile))) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $canonicalLockFile) ?: find_chapter_by_identifier($config['books'] ?? [], (string)$file);
         if (is_chapter_archived_for_user($lockChapter)) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
@@ -1486,7 +1554,12 @@ switch ($action) {
             exit;
         }
         $file = $_POST['file'] ?? '';
-        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $file);
+        $canonicalLockFile = resolve_canonical_rel_path($baseDir, (string)$file);
+        if (!Auth::isAdmin() && (Navigation::isNodeAdminOnly($config['books'] ?? [], (string)$file) || Navigation::isNodeAdminOnly($config['books'] ?? [], $canonicalLockFile))) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $canonicalLockFile) ?: find_chapter_by_identifier($config['books'] ?? [], (string)$file);
         if (is_chapter_archived_for_user($lockChapter)) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
@@ -1505,9 +1578,18 @@ switch ($action) {
             exit;
         }
         $relFile = $_POST['file'] ?? '';
+        $canonicalRelFile = resolve_canonical_rel_path($baseDir, (string)$relFile);
         $slug = $_POST['slug'] ?? '';
+        if (!Auth::isAdmin() && (
+            (!empty($slug) && Navigation::isNodeAdminOnly($config['books'] ?? [], (string)$slug)) ||
+            (!empty($canonicalRelFile) && Navigation::isNodeAdminOnly($config['books'] ?? [], $canonicalRelFile)) ||
+            (!empty($relFile) && Navigation::isNodeAdminOnly($config['books'] ?? [], (string)$relFile))
+        )) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $chBySlug = !empty($slug) ? Navigation::findChapterBySlug($config['books'] ?? [], $slug) : null;
-        $chByFile = !empty($relFile) ? find_chapter_by_identifier($config['books'] ?? [], $relFile) : null;
+        $chByFile = !empty($canonicalRelFile) ? find_chapter_by_identifier($config['books'] ?? [], $canonicalRelFile) : null;
         if ($chBySlug && $chByFile && ($chBySlug['slug'] ?? '') !== ($chByFile['slug'] ?? '')) {
             echo json_encode(['success' => false, 'error' => 'Document slug and file mismatch']);
             exit;
@@ -1521,7 +1603,7 @@ switch ($action) {
             echo json_encode(['success' => false, 'error' => 'Remote documents cannot be edited locally (Single Source of Truth).']);
             exit;
         }
-        if (Config::isChapterProtected($relFile, $config['books'] ?? [])) {
+        if (Config::isChapterProtected($canonicalRelFile ?: $relFile, $config['books'] ?? []) || (!empty($slug) && Config::isChapterProtected($slug, $config['books'] ?? []))) {
             echo json_encode(['success' => false, 'error' => 'This document is protected and cannot be edited.']);
             exit;
         }
@@ -1594,6 +1676,10 @@ switch ($action) {
             echo json_encode(['success' => false, 'error' => 'Missing file or required parameters']);
             exit;
         }
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $fileName = basename($_FILES['document']['name']);
         $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
         if (!in_array($ext, ['md', 'pdf'])) {
@@ -1623,6 +1709,7 @@ switch ($action) {
         if ($hasConflict && empty($conflictAction)) {
             $existingParent = null;
             $existingDoc = Navigation::findChapterBySlug($config['books'], $baseSlug, $existingParent);
+            $isHiddenAdminOnly = !Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $baseSlug);
             $isProtected = Config::isChapterProtected($baseSlug, $config['books']);
             $isAncestorProtected = Config::isChapterAncestorProtected($baseSlug, $config['books']);
             $suggestedSlug = Navigation::generateUniqueSlug($baseSlug, $config['books'], $targetAbsDir, $ext);
@@ -1631,10 +1718,10 @@ switch ($action) {
                 'success' => false,
                 'conflict' => true,
                 'existingSlug' => $baseSlug,
-                'existingTitle' => $existingDoc['title'] ?? $title,
-                'existingCategory' => $existingParent['title'] ?? $bookId,
-                'existingType' => $existingDoc['type'] ?? (($ext === 'pdf') ? 'pdf' : 'markdown'),
-                'isProtected' => ($isProtected || $isAncestorProtected || (Config::isDemoMode() && $isProtected)),
+                'existingTitle' => $isHiddenAdminOnly ? $title : ($existingDoc['title'] ?? $title),
+                'existingCategory' => $isHiddenAdminOnly ? $bookId : ($existingParent['title'] ?? $bookId),
+                'existingType' => $isHiddenAdminOnly ? (($ext === 'pdf') ? 'pdf' : 'markdown') : ($existingDoc['type'] ?? (($ext === 'pdf') ? 'pdf' : 'markdown')),
+                'isProtected' => ($isHiddenAdminOnly || $isProtected || $isAncestorProtected || (Config::isDemoMode() && $isProtected)),
                 'suggestedSlug' => $suggestedSlug,
                 'error' => "A document or file with the identifier '{$baseSlug}' already exists."
             ]);
@@ -1643,6 +1730,10 @@ switch ($action) {
 
         // Scenario 2: User requested to replace the existing document
         if ($hasConflict && $conflictAction === 'replace') {
+            if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $baseSlug)) {
+                echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+                exit;
+            }
             $isProtected = Config::isChapterProtected($baseSlug, $config['books']);
             $isAncestorProtected = Config::isChapterAncestorProtected($baseSlug, $config['books']);
             if ($isProtected || $isAncestorProtected || (Config::isDemoMode() && $isProtected)) {
@@ -1705,6 +1796,7 @@ switch ($action) {
                     if (!empty($title)) $ch['title'] = $title;
                     $ch['type'] = $docType;
                     $ch['file'] = $destRelFile;
+                    return true;
                 });
                 if (!$foundInTree) {
                     $chapterData = [
@@ -1714,6 +1806,10 @@ switch ($action) {
                         'type' => $docType,
                         'file' => $destRelFile
                     ];
+                    $initialStatus = resolve_creation_status($_POST['status'] ?? null);
+                    if ($initialStatus !== null) {
+                        $chapterData['status'] = $initialStatus;
+                    }
                     foreach ($config['books'] as &$book) {
                         if (insert_chapter_into_node($book, $bookId, $chapterData)) {
                             break;
@@ -1785,6 +1881,10 @@ switch ($action) {
         $slug = trim($_POST['slug'] ?? '');
         if (empty($slug)) {
             echo json_encode(['success' => false, 'error' => 'Document slug is required']);
+            exit;
+        }
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $slug)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
         if (!isset($_FILES['document']) || $_FILES['document']['error'] !== UPLOAD_ERR_OK) {
@@ -1887,6 +1987,10 @@ switch ($action) {
             echo json_encode(['success' => false, 'error' => 'Title and Published Google Doc URL required']);
             exit;
         }
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         if (strpos($url, 'embedded=true') === false) {
             $url .= (strpos($url, '?') !== false) ? '&embedded=true' : '?embedded=true';
         }
@@ -1931,6 +2035,10 @@ switch ($action) {
         $description = trim($_POST['description'] ?? '');
         if (empty($title) || empty($url)) {
             echo json_encode(['success' => false, 'error' => 'Title and URL are required']);
+            exit;
+        }
+        if (!Auth::isAdmin() && !empty($bookId) && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
         if (!is_safe_url($url)) {
@@ -1989,6 +2097,10 @@ switch ($action) {
 
         if (empty($url)) {
             echo json_encode(['success' => false, 'error' => 'Remote sharelink URL is required']);
+            exit;
+        }
+        if (!Auth::isAdmin() && !empty($bookId) && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
 
@@ -2066,6 +2178,10 @@ switch ($action) {
         $url = trim($_POST['url'] ?? $_GET['url'] ?? '');
 
         if (!empty($slug)) {
+            if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $slug)) {
+                echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+                exit;
+            }
             $ch = Navigation::findChapterBySlug($config['books'] ?? [], $slug);
             if (is_chapter_archived_for_user($ch)) {
                 echo json_encode(['success' => false, 'error' => 'Unauthorized']);
@@ -2101,6 +2217,10 @@ switch ($action) {
             echo json_encode(['success' => false, 'error' => 'Item slug is required']);
             exit;
         }
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $slug)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         if (Config::isChapterProtected($slug, $config['books'] ?? []) || Config::isChapterAncestorProtected($slug, $config['books'] ?? [])) {
             echo json_encode(['success' => false, 'error' => 'This document is protected and cannot be deleted.']);
             exit;
@@ -2111,7 +2231,13 @@ switch ($action) {
             exit;
         }
         $parentBook = null;
-        $chapterToDelete = Navigation::findChapterBySlug($config['books'] ?? [], $slug, $parentBook);
+        $chapterToDelete = null;
+        $deleteTopBookId = null;
+        find_chapter_and_parent($config['books'] ?? [], $slug, $chapterToDelete, $parentBook, $deleteTopBookId);
+        if ($chapterToDelete && ($chapterToDelete['type'] ?? '') === 'link' && !Auth::canManageStructure()) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: only editors or administrators can delete hyperlinks']);
+            exit;
+        }
         if (is_chapter_archived_for_user($chapterToDelete)) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
@@ -2294,9 +2420,91 @@ switch ($action) {
             $tree = json_decode($tree, true);
         }
         if (is_array($tree)) {
+            $isAdminUser = Auth::isAdmin();
             $existingCategories = [];
             $existingDocuments = [];
             $docOriginalCategory = [];
+            $adminOnlyIds = [];
+            $adminOnlySlugs = [];
+            $adminOnlyChildrenByContainer = [];
+
+            $scanAdminOnlyNodes = function (array $nodes, string $containerKey, bool $inheritedAdminOnly = false) use (&$scanAdminOnlyNodes, &$adminOnlyIds, &$adminOnlySlugs, &$adminOnlyChildrenByContainer) {
+                foreach (array_values($nodes) as $idx => $node) {
+                    if (!is_array($node)) continue;
+                    $vis = strtolower(trim((string)($node['visibility'] ?? 'public')));
+                    $isDirectlyAdminOnly = ($vis === 'admin_only');
+                    $effectiveAdminOnly = $inheritedAdminOnly || $isDirectlyAdminOnly;
+
+                    if (!$inheritedAdminOnly && $isDirectlyAdminOnly) {
+                        $adminOnlyChildrenByContainer[$containerKey][] = [
+                            'index' => $idx,
+                            'node' => $node,
+                        ];
+                    }
+
+                    if ($effectiveAdminOnly) {
+                        if (!empty($node['id'])) {
+                            $adminOnlyIds[(string)$node['id']] = true;
+                        }
+                        if (!empty($node['slug'])) {
+                            $adminOnlySlugs[(string)$node['slug']] = true;
+                        }
+                    }
+
+                    if (!empty($node['items']) && is_array($node['items'])) {
+                        $childContainerKey = !empty($node['id']) ? ('cat:' . (string)$node['id']) : $containerKey;
+                        $scanAdminOnlyNodes($node['items'], $childContainerKey, $effectiveAdminOnly);
+                    }
+                }
+            };
+            $scanAdminOnlyNodes($config['books'] ?? [], '__root__', false);
+
+            if (!$isAdminUser) {
+                $submittedCatIds = [];
+                $validateSubmittedTree = function (array $nodes) use (&$validateSubmittedTree, $adminOnlyIds, $adminOnlySlugs, &$submittedCatIds): ?string {
+                    foreach ($nodes as $node) {
+                        if (!is_array($node)) continue;
+                        $vis = strtolower(trim((string)($node['visibility'] ?? '')));
+                        if ($vis === 'admin_only') {
+                            return 'Unauthorized: only administrators can submit or modify admin-only items.';
+                        }
+                        if (!empty($node['id'])) {
+                            $nid = (string)$node['id'];
+                            if (isset($adminOnlyIds[$nid])) {
+                                return 'Unauthorized: cannot move or modify admin-only category "' . $nid . '".';
+                            }
+                            $submittedCatIds[$nid] = true;
+                        }
+                        if (!empty($node['slug'])) {
+                            $nslug = (string)$node['slug'];
+                            if (isset($adminOnlySlugs[$nslug])) {
+                                return 'Unauthorized: cannot move or modify admin-only item "' . $nslug . '".';
+                            }
+                        }
+                        if (!empty($node['items']) && is_array($node['items'])) {
+                            $err = $validateSubmittedTree($node['items']);
+                            if ($err !== null) {
+                                return $err;
+                            }
+                        }
+                    }
+                    return null;
+                };
+                $treeErr = $validateSubmittedTree($tree);
+                if ($treeErr !== null) {
+                    echo json_encode(['success' => false, 'error' => $treeErr]);
+                    exit;
+                }
+                foreach ($adminOnlyChildrenByContainer as $cKey => $entries) {
+                    if (strpos($cKey, 'cat:') === 0) {
+                        $parentCatId = substr($cKey, 4);
+                        if (!isset($submittedCatIds[$parentCatId])) {
+                            echo json_encode(['success' => false, 'error' => 'Cannot save tree: category "' . $parentCatId . '" containing admin-only items cannot be omitted.']);
+                            exit;
+                        }
+                    }
+                }
+            }
 
             $indexExistingNodes = function ($nodes, $currentCatId = null) use (&$indexExistingNodes, &$existingCategories, &$existingDocuments, &$docOriginalCategory) {
                 if (!is_array($nodes)) return;
@@ -2314,7 +2522,7 @@ switch ($action) {
                     if (!empty($node['items']) && is_array($node['items'])) {
                         $thisParent = $node['id'] ?? $currentCatId;
                         foreach ($node['items'] as $item) {
-                            if (isset($item['type']) && $item['type'] === 'folder') {
+                            if ((isset($item['type']) && $item['type'] === 'folder') || (isset($item['id']) && !isset($item['slug']))) {
                                 $indexExistingNodes([$item], $thisParent);
                             } elseif (isset($item['slug'])) {
                                 $existingDocuments[$item['slug']] = $item;
@@ -2385,7 +2593,7 @@ switch ($action) {
                         $mergedItems = [];
                         foreach ($node['items'] as $item) {
                             if (!is_array($item)) continue;
-                            if (isset($item['type']) && $item['type'] === 'folder') {
+                            if ((isset($item['type']) && $item['type'] === 'folder') || (isset($item['id']) && !isset($item['slug']))) {
                                 $mergedSub = $mergeTree([$item], $currentFolder, false);
                                 if (!empty($mergedSub)) {
                                     $mergedItems[] = $mergedSub[0];
@@ -2478,9 +2686,51 @@ switch ($action) {
                 }
             }
 
+            if (!$isAdminUser && !empty($adminOnlyChildrenByContainer)) {
+                $reattachAdminOnly = function (array &$nodes, string $containerKey) use (&$reattachAdminOnly, $adminOnlyChildrenByContainer): void {
+                    foreach ($nodes as &$node) {
+                        if (!is_array($node)) continue;
+                        $isFolder = (($node['type'] ?? '') === 'folder') || isset($node['id']);
+                        if ($isFolder && !empty($node['id'])) {
+                            $childKey = 'cat:' . (string)$node['id'];
+                            if (!isset($node['items']) || !is_array($node['items'])) {
+                                if (!empty($adminOnlyChildrenByContainer[$childKey])) {
+                                    $node['items'] = [];
+                                }
+                            }
+                            if (isset($node['items']) && is_array($node['items'])) {
+                                $reattachAdminOnly($node['items'], $childKey);
+                            }
+                        }
+                    }
+                    unset($node);
+                    if (!empty($adminOnlyChildrenByContainer[$containerKey])) {
+                        foreach ($adminOnlyChildrenByContainer[$containerKey] as $entry) {
+                            $idx = min((int)$entry['index'], count($nodes));
+                            array_splice($nodes, $idx, 0, [$entry['node']]);
+                        }
+                    }
+                };
+                $reattachAdminOnly($newBooks, '__root__');
+            }
+
             Config::normalizeBooks($newBooks);
 
-            // Safety guard: ensure no protected documents or protected categories are lost during reorder
+            // Safety guard: ensure no protected or admin-only nodes are lost during reorder
+            if (!$isAdminUser) {
+                foreach ($adminOnlyIds as $aid => $_) {
+                    if (!Navigation::isNodeAdminOnly($newBooks, (string)$aid)) {
+                        echo json_encode(['success' => false, 'error' => 'Cannot save tree: admin-only category "' . $aid . '" would be lost.']);
+                        exit;
+                    }
+                }
+                foreach ($adminOnlySlugs as $aslug => $_) {
+                    if (!Navigation::isNodeAdminOnly($newBooks, (string)$aslug)) {
+                        echo json_encode(['success' => false, 'error' => 'Cannot save tree: admin-only item "' . $aslug . '" would be lost.']);
+                        exit;
+                    }
+                }
+            }
             foreach ($existingDocuments as $slug => $origDoc) {
                 if (Config::isChapterProtected($slug, $config['books'] ?? [])) {
                     if (!Config::isChapterProtected($slug, $newBooks)) {

@@ -86,6 +86,32 @@ if (!function_exists('form_update_chapter_title')) {
     }
 }
 
+if (!function_exists('form_authorize_file')) {
+    function form_authorize_file(string $baseDir, string $file): array {
+        $trimmed = trim($file);
+        $canonical = Navigation::normalizeRelPath($trimmed);
+        $abs = Config::safePath($baseDir, $trimmed);
+        $realBase = realpath($baseDir);
+        if ($abs && $realBase) {
+            $normAbs = str_replace('\\', '/', $abs);
+            $normBase = rtrim(str_replace('\\', '/', $realBase), '/');
+            if (strpos($normAbs, $normBase . '/') === 0) {
+                $canonical = substr($normAbs, strlen($normBase) + 1);
+            }
+        }
+        $cfg = Config::load();
+        $books = $cfg['books'] ?? [];
+        if (!Auth::isAdmin() && (Navigation::isNodeAdminOnly($books, $trimmed) || Navigation::isNodeAdminOnly($books, $canonical))) {
+            return ['allowed' => false, 'error' => 'Unauthorized', 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => null];
+        }
+        $chapter = Navigation::findChapterByIdentifier($books, $canonical) ?: Navigation::findChapterByIdentifier($books, $trimmed);
+        if ($chapter && !Navigation::isChapterVisibleForStatus($chapter, Auth::isAdmin(), Auth::canViewDrafts(), Auth::canViewArchived())) {
+            return ['allowed' => false, 'error' => 'Unauthorized', 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => $chapter];
+        }
+        return ['allowed' => true, 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => $chapter];
+    }
+}
+
 // --------------------------------------------------------------------------
 // 1. PUBLIC / VIEWER ACTION: Submit Form Response
 // --------------------------------------------------------------------------
@@ -123,6 +149,21 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
 
     // B. Anti-spam Timestamp Token Verification
     $config = Config::load();
+    $formAuth = form_authorize_file($baseDir, $file);
+    if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $formAuth['canonicalFile'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
+    if (!empty($formAuth['chapter']) && strtolower(trim((string)($formAuth['chapter']['status'] ?? Navigation::DEFAULT_STATUS))) === 'archived' && !Auth::canViewArchived()) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $secret = $config['adminPasswordHash'] ?? 'qwiki-form-token';
     if (!empty($token)) {
         $tokenParts = explode('.', $token);
@@ -306,6 +347,13 @@ if ($action === 'create_form' || $action === 'ext_form_create') {
     }
 
     $config = Config::load();
+    if (!Auth::isAdmin() && !empty($bookId) && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $targetFolder = $bookId;
     foreach ($config['books'] as $b) {
         $resolved = form_find_target_folder($b, $bookId);
@@ -430,13 +478,23 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
         return;
     }
 
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
+    $canonicalFile = $authCheck['canonicalFile'];
+
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath) || !preg_match('/\.form\.json$/i', $absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'Form document not found']);
         return;
     }
 
-    if (Config::isChapterProtected($file)) {
+    if (Config::isChapterProtected($canonicalFile, $authCheck['config']['books'] ?? [])) {
         echo json_encode(['success' => false, 'error' => 'This document is protected and cannot be edited.']);
         return;
     }
@@ -444,7 +502,7 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
     $actor = Auth::getCurrentUser()['username'] ?? 'admin';
     $tabId = trim($_POST['tab_id'] ?? '');
     if (!empty($tabId)) {
-        $lockCheck = LockManager::verifyOrRejectSave($file, $tabId, $actor);
+        $lockCheck = LockManager::verifyOrRejectSave($canonicalFile, $tabId, $actor);
         if (empty($lockCheck['allowed'])) {
             echo json_encode(['success' => false, 'error' => $lockCheck['error'] ?? 'Document is locked by another editor.']);
             return;
@@ -458,12 +516,12 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
     }
 
     $config = Config::load();
-    $slug = basename($file, '.form.json');
+    $slug = basename($canonicalFile, '.form.json');
     $targetChapter = null;
     $docIdAdded = false;
-    $findFormChapter = function(&$nodes) use (&$findFormChapter, $file, &$targetChapter, &$docIdAdded) {
+    $findFormChapter = function(&$nodes) use (&$findFormChapter, $canonicalFile, &$targetChapter, &$docIdAdded) {
         foreach ($nodes as &$node) {
-            if (($node['file'] ?? '') === $file) {
+            if (!empty($node['file']) && Navigation::normalizeRelPath((string)$node['file']) === $canonicalFile) {
                 if (empty($node['docId'])) {
                     Navigation::ensureDocId($node);
                     $docIdAdded = true;
@@ -479,7 +537,7 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
     };
     $findFormChapter($config['books']);
     if (!$targetChapter) {
-        $targetChapter = ['slug' => $slug, 'file' => $file, 'type' => 'form'];
+        $targetChapter = ['slug' => $slug, 'file' => $canonicalFile, 'type' => 'form'];
         Navigation::ensureDocId($targetChapter);
     }
 
@@ -487,8 +545,8 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
     $saveRes = DocumentService::replaceContent($targetChapter, $absolutePath, [
         'content' => $jsonStr,
         'oldAbsFile' => $absolutePath,
-        'oldRelFile' => $file,
-        'newRelFile' => $file,
+        'oldRelFile' => $canonicalFile,
+        'newRelFile' => $canonicalFile,
         'source' => 'ui_form_save',
         'actor' => $actor,
         'event' => 'doc_saved',
@@ -519,6 +577,14 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
 // Action: Get Form Schema
 if ($action === 'get_form_schema' || $action === 'ext_form_get_schema') {
     $file = trim($_POST['file'] ?? $_GET['file'] ?? '');
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -533,6 +599,14 @@ if ($action === 'get_form_schema' || $action === 'ext_form_get_schema') {
 // Action: Get Submissions
 if ($action === 'get_form_submissions' || $action === 'ext_form_get_submissions') {
     $file = trim($_POST['file'] ?? $_GET['file'] ?? '');
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -569,6 +643,15 @@ if ($action === 'delete_form_submission' || $action === 'ext_form_delete_submiss
     $file = trim($_POST['file'] ?? '');
     $subId = trim($_POST['id'] ?? '');
 
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
+
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -601,6 +684,14 @@ if ($action === 'delete_form_submission' || $action === 'ext_form_delete_submiss
 // Action: Clear All Submissions
 if ($action === 'clear_form_submissions' || $action === 'ext_form_clear_submissions') {
     $file = trim($_POST['file'] ?? '');
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -617,6 +708,14 @@ if ($action === 'clear_form_submissions' || $action === 'ext_form_clear_submissi
 // Action: Export Submissions to CSV
 if ($action === 'export_form_csv' || $action === 'ext_form_export_csv') {
     $file = trim($_GET['file'] ?? $_POST['file'] ?? '');
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         http_response_code(404);

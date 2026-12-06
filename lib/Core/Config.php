@@ -408,13 +408,23 @@ class Config {
         return !empty($config['demoMode']);
     }
 
+    private static function normalizeProtectedPath(string $slugOrFile): string {
+        $normalized = str_replace('\\', '/', trim($slugOrFile));
+        $normalized = preg_replace('#/+#', '/', $normalized);
+        $normalized = ltrim((string)$normalized, '/');
+        while (strpos($normalized, './') === 0) {
+            $normalized = substr($normalized, 2);
+        }
+        return $normalized;
+    }
+
     public static function isChapterProtected(string $slugOrFile, ?array $nodes = null, bool $inheritedProtection = false): bool {
         if (empty($slugOrFile)) return false;
         if ($nodes === null) {
             $config = self::load();
             $nodes = $config['books'] ?? [];
         }
-        $normTarget = ltrim(str_replace('\\', '/', $slugOrFile), '/');
+        $normTarget = self::normalizeProtectedPath($slugOrFile);
         foreach ($nodes as $node) {
             $isNodeDirectlyProtected = !empty($node['readOnly']) || (isset($node['editable']) && $node['editable'] === false) || !empty($node['locked']);
             $isProtected = $inheritedProtection || $isNodeDirectlyProtected;
@@ -423,7 +433,7 @@ class Config {
                     return true;
                 }
                 if (!empty($node['file'])) {
-                    $normFile = ltrim(str_replace('\\', '/', $node['file']), '/');
+                    $normFile = self::normalizeProtectedPath((string)$node['file']);
                     if ($normFile === $normTarget) {
                         return true;
                     }
@@ -444,13 +454,13 @@ class Config {
             $config = self::load();
             $nodes = $config['books'] ?? [];
         }
-        $normTarget = ltrim(str_replace('\\', '/', $slugOrFile), '/');
+        $normTarget = self::normalizeProtectedPath($slugOrFile);
         foreach ($nodes as $node) {
             if (!empty($node['slug']) && $node['slug'] === $slugOrFile) {
                 return !empty($node['readOnly']) || (isset($node['editable']) && $node['editable'] === false) || !empty($node['locked']);
             }
             if (!empty($node['file'])) {
-                $normFile = ltrim(str_replace('\\', '/', $node['file']), '/');
+                $normFile = self::normalizeProtectedPath((string)$node['file']);
                 if ($normFile === $normTarget) {
                     return !empty($node['readOnly']) || (isset($node['editable']) && $node['editable'] === false) || !empty($node['locked']);
                 }
@@ -470,13 +480,13 @@ class Config {
             $config = self::load();
             $nodes = $config['books'] ?? [];
         }
-        $normTarget = ltrim(str_replace('\\', '/', $slugOrFile), '/');
+        $normTarget = self::normalizeProtectedPath($slugOrFile);
         foreach ($nodes as $node) {
             if (!empty($node['slug']) && $node['slug'] === $slugOrFile) {
                 return $inheritedProtection;
             }
             if (!empty($node['file'])) {
-                $normFile = ltrim(str_replace('\\', '/', $node['file']), '/');
+                $normFile = self::normalizeProtectedPath((string)$node['file']);
                 if ($normFile === $normTarget) {
                     return $inheritedProtection;
                 }

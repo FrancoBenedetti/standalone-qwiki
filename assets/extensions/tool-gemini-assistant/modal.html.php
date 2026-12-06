@@ -6,20 +6,39 @@
  */
 use Qwiki\Core\Config;
 use Qwiki\Core\Auth;
+use Qwiki\Core\Navigation;
+
+if (!class_exists('Qwiki\Core\Navigation') && file_exists(dirname(__DIR__, 3) . '/lib/Core/Navigation.php')) {
+    require_once dirname(__DIR__, 3) . '/lib/Core/Navigation.php';
+}
 
 $config = Config::load();
 $books = $config['books'] ?? [];
 $baseUrl = Config::getBaseUrl();
+$isGeminiAdmin = Auth::isAdmin();
+$isGeminiViewer = Auth::isViewer();
+$canGeminiDrafts = Auth::canViewDrafts();
+$canGeminiArchived = Auth::canViewArchived();
 
 // Recursive helper to flatten documents for the select list
 if (!function_exists('gemini_build_doc_options')) {
-    function gemini_build_doc_options($items, $prefix = '') {
+    function gemini_build_doc_options($items, $prefix = '', $isAdmin = false, $isViewer = false, $canViewDrafts = false, $canViewArchived = false) {
         $html = '';
         foreach ($items as $item) {
+            $vis = $item['visibility'] ?? 'public';
+            if (!$isAdmin) {
+                if ($vis === 'admin_only') continue;
+                if ($vis === 'logged_in' && !$isViewer) continue;
+            }
             $type = $item['type'] ?? 'markdown';
             if ($type === 'folder' && !empty($item['items'])) {
-                $html .= gemini_build_doc_options($item['items'], $prefix . ($item['title'] ?? 'Folder') . ' / ');
+                $html .= gemini_build_doc_options($item['items'], $prefix . ($item['title'] ?? 'Folder') . ' / ', $isAdmin, $isViewer, $canViewDrafts, $canViewArchived);
+            } elseif ($type === 'link') {
+                continue;
             } elseif (!empty($item['slug'])) {
+                if (!Navigation::isChapterVisibleForStatus($item, $isAdmin, $canViewDrafts, $canViewArchived)) {
+                    continue;
+                }
                 $title = htmlspecialchars($prefix . ($item['title'] ?? $item['slug']));
                 $slug = htmlspecialchars($item['slug']);
                 $desc = htmlspecialchars($item['description'] ?? '');
@@ -72,8 +91,12 @@ if (!function_exists('gemini_build_doc_options')) {
                         <option value=""><?= htmlspecialchars(__('ext_gemini.choose_doc', '-- Choose a document --')) ?></option>
                         <?php
                         foreach ($books as $b) {
+                            $bVis = $b['visibility'] ?? 'public';
+                            if (!$isGeminiAdmin && ($bVis === 'admin_only' || ($bVis === 'logged_in' && !$isGeminiViewer))) {
+                                continue;
+                            }
                             if (!empty($b['items'])) {
-                                echo gemini_build_doc_options($b['items'], ($b['title'] ?? 'Section') . ' / ');
+                                echo gemini_build_doc_options($b['items'], ($b['title'] ?? 'Section') . ' / ', $isGeminiAdmin, $isGeminiViewer, $canGeminiDrafts, $canGeminiArchived);
                             }
                         }
                         ?>
@@ -181,8 +204,12 @@ if (!function_exists('gemini_build_doc_options')) {
                         <option value=""><?= htmlspecialchars(__('ext_gemini.choose_doc', '-- Choose a document --')) ?></option>
                         <?php
                         foreach ($books as $b) {
+                            $bVis = $b['visibility'] ?? 'public';
+                            if (!$isGeminiAdmin && ($bVis === 'admin_only' || ($bVis === 'logged_in' && !$isGeminiViewer))) {
+                                continue;
+                            }
                             if (!empty($b['items'])) {
-                                echo gemini_build_doc_options($b['items'], ($b['title'] ?? 'Section') . ' / ');
+                                echo gemini_build_doc_options($b['items'], ($b['title'] ?? 'Section') . ' / ', $isGeminiAdmin, $isGeminiViewer, $canGeminiDrafts, $canGeminiArchived);
                             }
                         }
                         ?>

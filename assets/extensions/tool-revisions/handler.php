@@ -35,6 +35,15 @@ if (!$chapter) {
     $emitJson(['success' => false, 'error' => 'Document not found'], 404);
     return;
 }
+$chapterSlug = (string)($chapter['slug'] ?? $slug);
+if (!Auth::isAdmin() && (Navigation::isNodeAdminOnly($config['books'] ?? [], $slug) || Navigation::isNodeAdminOnly($config['books'] ?? [], $chapterSlug))) {
+    $emitJson(['success' => false, 'error' => 'Unauthorized'], 403);
+    return;
+}
+if (!Navigation::isChapterVisibleForStatus($chapter, Auth::isAdmin(), Auth::canViewDrafts(), Auth::canViewArchived())) {
+    $emitJson(['success' => false, 'error' => 'Unauthorized'], 403);
+    return;
+}
 if ($docIdCreated) {
     Config::save($config);
 }
@@ -95,7 +104,12 @@ if ($action === 'ext_revisions_download') {
 }
 
 if ($action === 'ext_revisions_restore') {
-    if (Config::isChapterProtected($slug, $config['books'] ?? []) || Config::isChapterAncestorProtected($slug, $config['books'] ?? [])) {
+    $chapterFile = (string)($chapter['file'] ?? '');
+    if (
+        Config::isChapterProtected($chapterSlug, $config['books'] ?? []) ||
+        Config::isChapterAncestorProtected($chapterSlug, $config['books'] ?? []) ||
+        ($chapterFile !== '' && (Config::isChapterProtected($chapterFile, $config['books'] ?? []) || Config::isChapterAncestorProtected($chapterFile, $config['books'] ?? [])))
+    ) {
         $emitJson(['success' => false, 'error' => 'This document is protected and cannot be restored.'], 403);
         return;
     }

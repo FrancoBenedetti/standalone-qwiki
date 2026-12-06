@@ -40,6 +40,32 @@ if (!function_exists('ensure_html_base_href')) {
     }
 }
 
+if (!function_exists('html_authorize_file')) {
+    function html_authorize_file(string $baseDir, string $file): array {
+        $trimmed = trim($file);
+        $canonical = Navigation::normalizeRelPath($trimmed);
+        $abs = Config::safePath($baseDir, $trimmed);
+        $realBase = realpath($baseDir);
+        if ($abs && $realBase) {
+            $normAbs = str_replace('\\', '/', $abs);
+            $normBase = rtrim(str_replace('\\', '/', $realBase), '/');
+            if (strpos($normAbs, $normBase . '/') === 0) {
+                $canonical = substr($normAbs, strlen($normBase) + 1);
+            }
+        }
+        $cfg = Config::load();
+        $books = $cfg['books'] ?? [];
+        if (!Auth::isAdmin() && (Navigation::isNodeAdminOnly($books, $trimmed) || Navigation::isNodeAdminOnly($books, $canonical))) {
+            return ['allowed' => false, 'error' => 'Unauthorized', 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => null];
+        }
+        $chapter = Navigation::findChapterByIdentifier($books, $canonical) ?: Navigation::findChapterByIdentifier($books, $trimmed);
+        if ($chapter && !Navigation::isChapterVisibleForStatus($chapter, Auth::isAdmin(), Auth::canViewDrafts(), Auth::canViewArchived())) {
+            return ['allowed' => false, 'error' => 'Unauthorized', 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => $chapter];
+        }
+        return ['allowed' => true, 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => $chapter];
+    }
+}
+
 if (!function_exists('find_target_folder')) {
     function find_target_folder(&$node, $targetId) {
         if (($node['id'] ?? '') === $targetId) {
@@ -85,7 +111,7 @@ if (!function_exists('insert_html_chapter')) {
     }
 }
 
-$action = $_POST['action'] ?? 'create_html';
+$action = $action ?? $_REQUEST['action'] ?? $_POST['action'] ?? $_GET['action'] ?? 'create_html';
 $baseDir = Config::getBaseDir();
 
 // 1. Save / Update Existing HTML Document
@@ -101,7 +127,17 @@ if ($action === 'save_html' || $action === 'ext_html_save') {
         return;
     }
 
-    if (Config::isChapterProtected($file)) {
+    $authCheck = html_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
+    $canonicalFile = $authCheck['canonicalFile'];
+
+    if (Config::isChapterProtected($canonicalFile, $authCheck['config']['books'] ?? [])) {
         echo json_encode(['success' => false, 'error' => 'This document is protected and cannot be edited.']);
         return;
     }
@@ -127,7 +163,7 @@ if ($action === 'save_html' || $action === 'ext_html_save') {
     $user = Auth::getCurrentUser();
     $username = $user['username'] ?? 'admin';
     if (!empty($tabId)) {
-        $lockCheck = LockManager::verifyOrRejectSave($file, $tabId, $username);
+        $lockCheck = LockManager::verifyOrRejectSave($canonicalFile, $tabId, $username);
         if (!$lockCheck['allowed']) {
             echo json_encode([
                 'success' => false,
@@ -140,14 +176,14 @@ if ($action === 'save_html' || $action === 'ext_html_save') {
         }
     }
 
-    $content = ensure_html_base_href($content, $file);
+    $content = ensure_html_base_href($content, $canonicalFile);
 
     $cfg = Config::load();
     $targetChapter = null;
     $docIdAdded = false;
-    $findAndAssignDocId = function(&$nodes) use (&$findAndAssignDocId, $file, &$targetChapter, &$docIdAdded) {
+    $findAndAssignDocId = function(&$nodes) use (&$findAndAssignDocId, $canonicalFile, &$targetChapter, &$docIdAdded) {
         foreach ($nodes as &$node) {
-            if (($node['file'] ?? '') === $file) {
+            if (!empty($node['file']) && Navigation::normalizeRelPath((string)$node['file']) === $canonicalFile) {
                 if (empty($node['docId'])) {
                     Navigation::ensureDocId($node);
                     $docIdAdded = true;
@@ -163,7 +199,7 @@ if ($action === 'save_html' || $action === 'ext_html_save') {
     };
     $findAndAssignDocId($cfg['books']);
     if (!$targetChapter) {
-        $targetChapter = ['slug' => basename($file, '.html'), 'file' => $file, 'type' => 'html', 'status' => Navigation::DEFAULT_STATUS];
+        $targetChapter = ['slug' => basename($canonicalFile, '.html'), 'file' => $canonicalFile, 'type' => 'html', 'status' => Navigation::DEFAULT_STATUS];
         Navigation::ensureDocId($targetChapter);
     }
 
@@ -171,8 +207,8 @@ if ($action === 'save_html' || $action === 'ext_html_save') {
     $saveRes = DocumentService::replaceContent($targetChapter, $absolutePath, [
         'content' => $content,
         'oldAbsFile' => $absolutePath,
-        'oldRelFile' => $file,
-        'newRelFile' => $file,
+        'oldRelFile' => $canonicalFile,
+        'newRelFile' => $canonicalFile,
         'source' => 'ui_html_save',
         'actor' => $username,
         'event' => 'doc_saved',
@@ -183,7 +219,7 @@ if ($action === 'save_html' || $action === 'ext_html_save') {
     }
 
     if (!empty($tabId)) {
-        LockManager::releaseLock($file, $tabId, $username);
+        LockManager::releaseLock($canonicalFile, $tabId, $username);
     }
 
     // Synchronize meta description to chapter metadata if present in saved HTML
@@ -194,9 +230,9 @@ if ($action === 'save_html' || $action === 'ext_html_save') {
     }
     $descUpdated = false;
     if (!empty($foundDesc)) {
-        $syncDesc = function(&$nodes) use (&$syncDesc, $file, $foundDesc, &$descUpdated) {
+        $syncDesc = function(&$nodes) use (&$syncDesc, $canonicalFile, $foundDesc, &$descUpdated) {
             foreach ($nodes as &$node) {
-                if (($node['file'] ?? '') === $file) {
+                if (!empty($node['file']) && Navigation::normalizeRelPath((string)$node['file']) === $canonicalFile) {
                     if (empty($node['description']) || $node['description'] !== $foundDesc) {
                         $node['description'] = $foundDesc;
                         $descUpdated = true;
@@ -214,13 +250,25 @@ if ($action === 'save_html' || $action === 'ext_html_save') {
         Config::save($cfg);
     }
 
-    echo json_encode(['success' => true, 'file' => $file]);
+    echo json_encode(['success' => true, 'file' => $canonicalFile]);
     return;
 }
 
 // 2. Fetch HTML file content for editor
 if ($action === 'get_html' || $action === 'ext_html_get') {
     $file = trim($_POST['file'] ?? $_GET['file'] ?? '');
+    if (empty($file)) {
+        echo json_encode(['success' => false, 'error' => 'File not found']);
+        return;
+    }
+    $authCheck = html_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -270,6 +318,13 @@ if (!empty($content)) {
 }
 
 $config = Config::load();
+if (!Auth::isAdmin() && !empty($bookId) && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+    if (!headers_sent()) {
+        http_response_code(403);
+    }
+    echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+    return;
+}
 
 $targetFolder = $bookId;
 foreach ($config['books'] as $b) {

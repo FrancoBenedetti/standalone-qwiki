@@ -148,7 +148,24 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const statusSelect = document.getElementById('edit-chapter-status');
             if (statusSelect) {
-              statusSelect.value = btnMeta.getAttribute('data-status') || 'published';
+              const curStatusVal = (btnMeta.getAttribute('data-status') || 'published').toLowerCase();
+              statusSelect.value = curStatusVal;
+              const canPublish = !(window.QWIKI_CAPS && window.QWIKI_CAPS.canPublish === false);
+              let hiddenStatusInput = document.getElementById('edit-chapter-status-hidden');
+              if (!canPublish && (curStatusVal === 'published' || curStatusVal === 'archived')) {
+                statusSelect.disabled = true;
+                if (!hiddenStatusInput) {
+                  hiddenStatusInput = document.createElement('input');
+                  hiddenStatusInput.type = 'hidden';
+                  hiddenStatusInput.name = 'status';
+                  hiddenStatusInput.id = 'edit-chapter-status-hidden';
+                  statusSelect.insertAdjacentElement('afterend', hiddenStatusInput);
+                }
+                hiddenStatusInput.value = curStatusVal;
+              } else {
+                statusSelect.disabled = false;
+                if (hiddenStatusInput) hiddenStatusInput.remove();
+              }
             }
             const regenKeyHidden = document.getElementById('edit-chapter-regenerate-key');
             if (regenKeyHidden) {

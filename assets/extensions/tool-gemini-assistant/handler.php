@@ -12,6 +12,11 @@
 
 use Qwiki\Core\Auth;
 use Qwiki\Core\Config;
+use Qwiki\Core\Navigation;
+
+if (!class_exists('Qwiki\Core\Navigation') && file_exists(dirname(__DIR__, 3) . '/lib/Core/Navigation.php')) {
+    require_once dirname(__DIR__, 3) . '/lib/Core/Navigation.php';
+}
 
 if (!Auth::isViewer() && !Auth::isAdmin()) {
     if (!headers_sent()) {
@@ -629,11 +634,21 @@ if ($action === 'ext_gemini_generate_meta') {
     $content = trim($params['content'] ?? '');
 
     $config = Config::load();
-    if (!empty($slug) && empty($content)) {
+    if (!empty($slug)) {
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $slug)) {
+            gemini_json_reply(['success' => false, 'error' => 'Unauthorized'], 403);
+            return;
+        }
         $doc = gemini_find_document($slug, $baseDir, $config['books'] ?? []);
         if ($doc) {
-            $docTitle = !empty($docTitle) ? $docTitle : $doc['title'];
-            $content = $doc['content'];
+            if (!Navigation::isChapterVisibleForStatus($doc['item'], Auth::isAdmin(), Auth::canViewDrafts(), Auth::canViewArchived())) {
+                gemini_json_reply(['success' => false, 'error' => 'Unauthorized'], 403);
+                return;
+            }
+            if (empty($content)) {
+                $docTitle = !empty($docTitle) ? $docTitle : $doc['title'];
+                $content = $doc['content'];
+            }
         }
     }
 
@@ -744,11 +759,21 @@ if ($action === 'ext_gemini_summarize') {
     $content = trim($params['content'] ?? '');
 
     $config = Config::load();
-    if (!empty($slug) && empty($content)) {
+    if (!empty($slug)) {
+        if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $slug)) {
+            gemini_json_reply(['success' => false, 'error' => 'Unauthorized'], 403);
+            return;
+        }
         $doc = gemini_find_document($slug, $baseDir, $config['books'] ?? []);
         if ($doc) {
-            $docTitle = !empty($docTitle) ? $docTitle : $doc['title'];
-            $content = $doc['content'];
+            if (!Navigation::isChapterVisibleForStatus($doc['item'], Auth::isAdmin(), Auth::canViewDrafts(), Auth::canViewArchived())) {
+                gemini_json_reply(['success' => false, 'error' => 'Unauthorized'], 403);
+                return;
+            }
+            if (empty($content)) {
+                $docTitle = !empty($docTitle) ? $docTitle : $doc['title'];
+                $content = $doc['content'];
+            }
         }
     }
 
@@ -831,6 +856,20 @@ if ($action === 'ext_gemini_apply_meta') {
     }
 
     $config = Config::load();
+    if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $slug)) {
+        gemini_json_reply(['success' => false, 'error' => 'Unauthorized'], 403);
+        return;
+    }
+    $targetChapter = Navigation::findChapterBySlug($config['books'] ?? [], $slug);
+    if ($targetChapter && !Navigation::isChapterVisibleForStatus($targetChapter, Auth::isAdmin(), Auth::canViewDrafts(), Auth::canViewArchived())) {
+        gemini_json_reply(['success' => false, 'error' => 'Unauthorized'], 403);
+        return;
+    }
+    if (Config::isChapterProtected($slug, $config['books'] ?? []) || Config::isChapterAncestorProtected($slug, $config['books'] ?? [])) {
+        gemini_json_reply(['success' => false, 'error' => 'This document is protected and cannot be modified.'], 403);
+        return;
+    }
+
     $found = false;
 
     $updateRecursive = function(&$items) use (&$updateRecursive, $slug, $description, $tags, &$found) {

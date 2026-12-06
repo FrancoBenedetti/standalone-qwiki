@@ -259,7 +259,10 @@
         document.getElementById('postbox-ingest-type').value = (data.type || 'markdown').toLowerCase();
         document.getElementById('postbox-ingest-desc').value = data.desc || '';
         document.getElementById('postbox-ingest-theme').value = data.theme || '';
-        document.getElementById('postbox-ingest-readonly').checked = (data.readonly === '1');
+        const readOnlyCheckbox = document.getElementById('postbox-ingest-readonly');
+        if (readOnlyCheckbox) {
+            readOnlyCheckbox.checked = (data.readonly === '1');
+        }
 
         // Category Hint Handling
         const catHintNotice = document.getElementById('postbox-category-hint-notice');

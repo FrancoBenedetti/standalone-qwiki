@@ -30,7 +30,7 @@ if ($isShare && !empty($shareKeyVal)) {
     }
 }
 
-$isAdmin = Auth::canEditContent();
+$isAdmin = Auth::canEditContent() && empty($isReadOnly);
 $canPublish = Auth::canPublish();
 $status = strtolower($chapter['status'] ?? 'published');
 ?>
