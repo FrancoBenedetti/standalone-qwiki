@@ -155,6 +155,53 @@ if (!function_exists('safe_move_uploaded_file')) {
     }
 }
 
+// Finds a chapter by slug, shareKey, or file path (read-only)
+if (!function_exists('find_chapter_by_identifier')) {
+    function find_chapter_by_identifier(array $nodes, string $identifier): ?array {
+        if ($identifier === '') return null;
+        foreach ($nodes as $node) {
+            if (isset($node['type']) && $node['type'] === 'folder') {
+                if (!empty($node['items']) && is_array($node['items'])) {
+                    $found = find_chapter_by_identifier($node['items'], $identifier);
+                    if ($found !== null) return $found;
+                }
+            } else {
+                if (
+                    ($node['slug'] ?? '') === $identifier ||
+                    (!empty($node['shareKey']) && ($node['shareKey'] ?? '') === $identifier) ||
+                    (!empty($node['file']) && ($node['file'] ?? '') === $identifier)
+                ) {
+                    return $node;
+                }
+            }
+        }
+        return null;
+    }
+}
+
+// Checks whether a chapter is archived and inaccessible to the current user
+if (!function_exists('is_chapter_archived_for_user')) {
+    function is_chapter_archived_for_user(?array $chapter): bool {
+        if (!$chapter) return false;
+        $status = strtolower(trim((string)($chapter['status'] ?? Navigation::DEFAULT_STATUS)));
+        return $status === 'archived' && !Auth::canViewArchived();
+    }
+}
+
+// Resolves initial document status on creation based on publishing capability
+if (!function_exists('resolve_creation_status')) {
+    function resolve_creation_status(?string $requestedStatus): ?string {
+        if (!Auth::canPublish()) {
+            return 'draft';
+        }
+        $normalized = strtolower(trim((string)$requestedStatus));
+        if ($normalized !== '' && in_array($normalized, Navigation::VALID_STATUSES, true)) {
+            return $normalized;
+        }
+        return null;
+    }
+}
+
 // Finds a chapter and its parent node by slug (read-only)
 if (!function_exists('find_chapter_and_parent')) {
     function find_chapter_and_parent($nodes, $slug, &$foundChapter, &$foundParentNode, &$topBookId, $parentNode = null, $currentTopBookId = null) {
@@ -421,7 +468,7 @@ switch ($action) {
         break;
 
     case 'add_book':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canManageStructure()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -557,8 +604,12 @@ switch ($action) {
         break;
 
     case 'edit_book':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canManageStructure()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        if (!Auth::isAdmin() && (isset($_POST['readOnly']) || isset($_POST['locked']))) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: only administrators can modify lock/read-only status']);
             exit;
         }
         $bookId = $_POST['bookId'] ?? '';
@@ -781,7 +832,7 @@ switch ($action) {
         break;
 
     case 'create_markdown':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -822,6 +873,10 @@ switch ($action) {
             'type' => 'markdown',
             'file' => $targetRelFile
         ];
+        $initialStatus = resolve_creation_status($_POST['status'] ?? null);
+        if ($initialStatus !== null) {
+            $chapterData['status'] = $initialStatus;
+        }
         Navigation::ensureDocId($chapterData);
         if (isset($_POST['allowComments'])) {
             $commentsVal = strtolower(trim((string)$_POST['allowComments']));
@@ -861,13 +916,27 @@ switch ($action) {
         break;
 
     case 'edit_chapter':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
         $slug = trim($_POST['slug'] ?? '');
         if (empty($slug)) {
             echo json_encode(['success' => false, 'error' => 'Document Slug is required']);
+            exit;
+        }
+        $existingParent = null;
+        $existingChapter = Navigation::findChapterBySlug($config['books'] ?? [], $slug, $existingParent);
+        if (!$existingChapter) {
+            echo json_encode(['success' => false, 'error' => 'Document entry not found']);
+            exit;
+        }
+        if (is_chapter_archived_for_user($existingChapter)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        if (!Auth::isAdmin() && (isset($_POST['readOnly']) || isset($_POST['locked']))) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: only administrators can modify lock/read-only status']);
             exit;
         }
         $readOnly = isset($_POST['readOnly']) ? ($_POST['readOnly'] === '1' || $_POST['readOnly'] === 'true') : null;
@@ -898,6 +967,23 @@ switch ($action) {
         $description = trim($_POST['description'] ?? '');
         $image = trim($_POST['image'] ?? '');
         $targetBookId = trim($_POST['targetBookId'] ?? '');
+        if (!empty($targetBookId) && $targetBookId !== ($existingParent['id'] ?? '') && !Auth::canManageStructure()) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: insufficient permissions to move documents between categories']);
+            exit;
+        }
+        if (isset($_POST['status'])) {
+            $statusInputCheck = strtolower(trim($_POST['status']));
+            $prevStatusCheck = $existingChapter['status'] ?? Navigation::DEFAULT_STATUS;
+            if (
+                $statusInputCheck !== $prevStatusCheck &&
+                in_array($statusInputCheck, Navigation::VALID_STATUSES, true) &&
+                !Auth::canPublish() &&
+                !in_array($statusInputCheck, ['draft', 'review'], true)
+            ) {
+                echo json_encode(['success' => false, 'error' => 'Unauthorized: only reviewers, editors, or administrators can publish or archive documents']);
+                exit;
+            }
+        }
 
         // Slug change validation
         $rawNewSlug = trim($_POST['newSlug'] ?? $slug);
@@ -1147,7 +1233,7 @@ switch ($action) {
         break;
 
     case 'set_chapter_status':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1169,6 +1255,17 @@ switch ($action) {
 
         if (!in_array($status, Navigation::VALID_STATUSES, true)) {
             echo json_encode(['success' => false, 'error' => 'Invalid status. Allowed: ' . implode(', ', Navigation::VALID_STATUSES)]);
+            exit;
+        }
+
+        if (!Auth::canPublish() && !in_array($status, ['draft', 'review'], true)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: only reviewers, editors, or administrators can publish or archive documents']);
+            exit;
+        }
+
+        $targetChapterForStatus = find_chapter_by_identifier($config['books'] ?? [], $identifier);
+        if (is_chapter_archived_for_user($targetChapterForStatus)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
 
@@ -1247,7 +1344,7 @@ switch ($action) {
             echo json_encode(['success' => false, 'error' => 'Document not found']);
             exit;
         }
-        if (!Navigation::isChapterVisibleForStatus($chapter, $isAdmin)) {
+        if (!Navigation::isChapterVisibleForStatus($chapter, $isAdmin, Auth::canViewDrafts(), Auth::canViewArchived())) {
             echo json_encode(['success' => false, 'error' => 'Draft and archived documents cannot be publicly shared.']);
             exit;
         }
@@ -1335,11 +1432,16 @@ switch ($action) {
         break;
 
     case 'lock_acquire':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
         $file = $_POST['file'] ?? '';
+        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $file);
+        if (is_chapter_archived_for_user($lockChapter)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $tabId = $_POST['tab_id'] ?? '';
         $force = !empty($_POST['force']);
         $user = Auth::getCurrentUser();
@@ -1349,7 +1451,7 @@ switch ($action) {
         break;
 
     case 'lock_heartbeat':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1365,7 +1467,7 @@ switch ($action) {
         break;
 
     case 'lock_release':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1379,18 +1481,22 @@ switch ($action) {
         break;
 
     case 'save_markdown':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
         $relFile = $_POST['file'] ?? '';
         $slug = $_POST['slug'] ?? '';
-        if (!empty($slug)) {
-            $ch = Navigation::findChapterBySlug($config['books'] ?? [], $slug);
-            if ($ch && ($ch['type'] ?? '') === 'remote') {
-                echo json_encode(['success' => false, 'error' => 'Remote documents cannot be edited locally (Single Source of Truth).']);
-                exit;
-            }
+        $ch = !empty($slug)
+            ? Navigation::findChapterBySlug($config['books'] ?? [], $slug)
+            : (!empty($relFile) ? find_chapter_by_identifier($config['books'] ?? [], $relFile) : null);
+        if (is_chapter_archived_for_user($ch)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        if ($ch && ($ch['type'] ?? '') === 'remote') {
+            echo json_encode(['success' => false, 'error' => 'Remote documents cannot be edited locally (Single Source of Truth).']);
+            exit;
         }
         if (Config::isChapterProtected($relFile, $config['books'] ?? [])) {
             echo json_encode(['success' => false, 'error' => 'This document is protected and cannot be edited.']);
@@ -1452,7 +1558,7 @@ switch ($action) {
         break;
 
     case 'upload_file':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1523,6 +1629,10 @@ switch ($action) {
 
             $foundParent = null;
             $existingDoc = Navigation::findChapterBySlug($config['books'], $baseSlug, $foundParent);
+            if (is_chapter_archived_for_user($existingDoc)) {
+                echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+                exit;
+            }
             $oldRelFile = $existingDoc['file'] ?? '';
             $actor = Auth::getCurrentUser()['username'] ?? 'admin';
             $tabId = trim($_POST['tab_id'] ?? '');
@@ -1618,6 +1728,10 @@ switch ($action) {
                 'type' => $docType,
                 'file' => $finalRelFile
             ];
+            $initialStatus = resolve_creation_status($_POST['status'] ?? null);
+            if ($initialStatus !== null) {
+                $chapterData['status'] = $initialStatus;
+            }
             Navigation::ensureDocId($chapterData);
             foreach ($config['books'] as &$book) {
                 if (insert_chapter_into_node($book, $bookId, $chapterData)) {
@@ -1641,7 +1755,7 @@ switch ($action) {
         break;
 
     case 'replace_document_file':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1678,6 +1792,10 @@ switch ($action) {
         $chapter = Navigation::findChapterBySlug($config['books'], $slug, $parentBook);
         if (!$chapter) {
             echo json_encode(['success' => false, 'error' => 'Document not found']);
+            exit;
+        }
+        if (is_chapter_archived_for_user($chapter)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
         $existingRelFile = $chapter['file'] ?? '';
@@ -1734,7 +1852,7 @@ switch ($action) {
         break;
 
     case 'add_gdoc':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1758,6 +1876,10 @@ switch ($action) {
             'url' => $url,
             'editUrl' => $editUrl
         ];
+        $initialStatus = resolve_creation_status($_POST['status'] ?? null);
+        if ($initialStatus !== null) {
+            $chapterData['status'] = $initialStatus;
+        }
         Navigation::ensureDocId($chapterData);
         foreach ($config['books'] as &$book) {
             if (insert_chapter_into_node($book, $bookId, $chapterData)) {
@@ -1776,7 +1898,7 @@ switch ($action) {
         break;
 
     case 'add_link':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canManageStructure()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1832,7 +1954,7 @@ switch ($action) {
         break;
 
     case 'add_remote':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1881,6 +2003,10 @@ switch ($action) {
         if (!empty($description)) {
             $remoteData['description'] = $description;
         }
+        $initialStatus = resolve_creation_status($_POST['status'] ?? null);
+        if ($initialStatus !== null) {
+            $remoteData['status'] = $initialStatus;
+        }
         Navigation::ensureDocId($remoteData);
 
         if (empty($bookId)) {
@@ -1909,16 +2035,20 @@ switch ($action) {
         break;
 
     case 'refresh_remote_cache':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
         $slug = trim($_POST['slug'] ?? $_GET['slug'] ?? '');
         $url = trim($_POST['url'] ?? $_GET['url'] ?? '');
 
-        if (empty($url) && !empty($slug)) {
+        if (!empty($slug)) {
             $ch = Navigation::findChapterBySlug($config['books'] ?? [], $slug);
-            if ($ch && !empty($ch['url'])) {
+            if (is_chapter_archived_for_user($ch)) {
+                echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+                exit;
+            }
+            if (empty($url) && $ch && !empty($ch['url'])) {
                 $url = $ch['url'];
             }
         }
@@ -1938,7 +2068,7 @@ switch ($action) {
         break;
 
     case 'delete_chapter':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canDeleteContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -1953,8 +2083,16 @@ switch ($action) {
             exit;
         }
         $permanent = !empty($_POST['permanent']) && ($_POST['permanent'] === '1' || $_POST['permanent'] === 'true');
+        if ($permanent && !Auth::isAdmin()) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized: only administrators can permanently delete documents']);
+            exit;
+        }
         $parentBook = null;
         $chapterToDelete = Navigation::findChapterBySlug($config['books'] ?? [], $slug, $parentBook);
+        if (is_chapter_archived_for_user($chapterToDelete)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $actor = Auth::getCurrentUser()['username'] ?? 'admin';
         $trashId = null;
 
@@ -2122,7 +2260,7 @@ switch ($action) {
         break;
 
     case 'reorder_tree':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canManageStructure()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -2352,7 +2490,7 @@ switch ($action) {
         break;
 
     case 'trash_list':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canRestoreTrash()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -2360,7 +2498,7 @@ switch ($action) {
         break;
 
     case 'trash_restore':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canRestoreTrash()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -2397,7 +2535,7 @@ switch ($action) {
         break;
 
     case 'upload_image':
-        if (!Auth::isAdmin()) {
+        if (!Auth::canEditContent()) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
@@ -2708,7 +2846,7 @@ switch ($action) {
         break;
 
     case 'check_category_slug':
-        if (!Auth::isAdmin()) { echo json_encode(['success' => false, 'error' => 'Unauthorized']); exit; }
+        if (!Auth::canManageStructure()) { echo json_encode(['success' => false, 'error' => 'Unauthorized']); exit; }
         $slug = Config::makeSlug($_GET['slug'] ?? $_POST['slug'] ?? '');
         $isCustom = isset($_REQUEST['is_custom']) ? ($_REQUEST['is_custom'] === '1' || $_REQUEST['is_custom'] === 'true') : false;
         if (empty($slug)) {
@@ -2845,6 +2983,10 @@ switch ($action) {
         break;
 
     case 'accept_editor_terms':
+        if (!Auth::canEditContent()) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $currentUser = Auth::getCurrentUser();
         if (!$currentUser || empty($currentUser['username'])) {
             echo json_encode(['success' => false, 'error' => 'Authentication required']);
