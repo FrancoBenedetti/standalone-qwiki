@@ -75,6 +75,9 @@ Translator::init($extManager);
 $currentUser = Auth::getCurrentUser();
 $isAdmin = Auth::isAdmin();
 $isViewer = Auth::isViewer();
+$canViewDrafts = Auth::canViewDrafts();
+$canViewArchived = Auth::canViewArchived();
+$canManageStructure = Auth::canManageStructure();
 $canViewContent = Auth::canView($config);
 $isSubwiki = Config::isSubwiki();
 $parentTitle = $isSubwiki ? SubwikiManager::getParentTitle($config) : '';
@@ -208,7 +211,7 @@ $shareError = null;
 if (!empty($shareKey)) {
     $matchedParentBook = null;
     $matchedChapter = Navigation::findChapterByShareKey($config['books'] ?? [], $shareKey, $matchedParentBook);
-    if (!$matchedChapter || !Navigation::isChapterVisibleForStatus($matchedChapter, $isAdmin)) {
+    if (!$matchedChapter || !Navigation::isChapterVisibleForStatus($matchedChapter, $isAdmin, $canViewDrafts, $canViewArchived)) {
         $shareError = 'not_found';
     } else {
         $isPublic = !isset($matchedChapter['publicShareable']) || !empty($matchedChapter['publicShareable']);
@@ -472,7 +475,7 @@ if (!$isShareMode && !$shareError) {
         }
 
         $isDocumentNotFound = false;
-        if ($activeChapter && !Navigation::isChapterVisibleForStatus($activeChapter, $isAdmin)) {
+        if ($activeChapter && !Navigation::isChapterVisibleForStatus($activeChapter, $isAdmin, $canViewDrafts, $canViewArchived)) {
             $activeChapter = null;
         }
         if ($isAccessRestricted) {
@@ -496,7 +499,7 @@ if (!$isShareMode && !$shareError) {
                             if ($itemVis === 'admin_only') continue;
                             if ($itemVis === 'logged_in' && !$isViewer) continue;
                         }
-                        if (!Navigation::isChapterVisibleForStatus($item, $isAdmin)) continue;
+                        if (!Navigation::isChapterVisibleForStatus($item, $isAdmin, $canViewDrafts, $canViewArchived)) continue;
                         $activeChapter = $item;
                         $breadcrumbsTrail = [['title' => $activeBook['title'] ?? '', 'id' => $activeBook['id'] ?? '']];
                         break;
@@ -557,7 +560,7 @@ $nextDoc = null;
 
 if (!$isShareMode && !$shareError) {
     foreach ($allowedBooks as $book) {
-        Navigation::flattenNavTree($book, $book['id'] ?? '', $flatNavList, $isAdmin, $isViewer);
+        Navigation::flattenNavTree($book, $book['id'] ?? '', $flatNavList, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived);
     }
 
     if ($activeChapter) {
@@ -1067,7 +1070,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
             <?php endif; ?>
             <nav class="sidebar-nav">
                 <?php foreach ($allowedBooks as $book): ?>
-                    <?php Navigation::renderSidebarNode($book, $book['id'] ?? '', $activePathIds, $activeChapter['slug'] ?? '', 0, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin, $extManager); ?>
+                    <?php Navigation::renderSidebarNode($book, $book['id'] ?? '', $activePathIds, $activeChapter['slug'] ?? '', 0, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin, $extManager, $canViewDrafts, $canViewArchived, $canManageStructure); ?>
                 <?php endforeach; ?>
             </nav>
             <?php if ($showPoweredBy): ?>

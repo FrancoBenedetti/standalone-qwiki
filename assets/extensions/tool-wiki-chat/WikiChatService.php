@@ -5,6 +5,7 @@ use Qwiki\Core\Auth;
 use Qwiki\Core\Config;
 use Qwiki\Core\ExtensionManager;
 use Qwiki\Core\LlmAccess;
+use Qwiki\Core\Navigation;
 
 class WikiChatService {
     public const VALID_ACCESS_MODES = ['public', 'logged_in', 'admin_only'];
@@ -172,7 +173,7 @@ class WikiChatService {
         return ['success' => true, 'key' => $gen['key'], 'error' => null];
     }
 
-    private static function buildVisibilityMap(?array $books = null): array {
+    private static function buildDocAccessMap(?array $books = null): array {
         if ($books === null) {
             $config = Config::load();
             $books = $config['books'] ?? [];
@@ -182,10 +183,10 @@ class WikiChatService {
             foreach ($nodes as $node) {
                 $effVis = LlmAccess::resolveEffectiveVisibility($node['visibility'] ?? null, $parentVis);
                 if (!empty($node['slug'])) {
-                    $map[$node['slug']] = $effVis;
-                }
-                if (!empty($node['id']) && empty($node['slug'])) {
-                    // Folder/book node; children inherit $effVis
+                    $map[$node['slug']] = [
+                        'visibility' => $effVis,
+                        'status' => strtolower(trim((string)($node['status'] ?? Navigation::DEFAULT_STATUS))),
+                    ];
                 }
                 if (!empty($node['items']) && is_array($node['items'])) {
                     $walk($node['items'], $effVis);
@@ -202,29 +203,44 @@ class WikiChatService {
         return $map;
     }
 
-    public static function filterDocsForCaller(array $docs, bool $isAdmin, bool $isViewer): array {
-        if ($isAdmin || $isViewer) {
+    public static function filterDocsForCaller(array $docs, bool $isAdmin, bool $isViewer, bool $canViewDrafts = false, bool $canViewArchived = false): array {
+        if ($isAdmin) {
             return array_values($docs);
         }
-        $visMap = self::buildVisibilityMap();
+        $accessMap = self::buildDocAccessMap();
         $filtered = [];
         foreach ($docs as $doc) {
             $slug = $doc['slug'] ?? '';
-            $vis = $visMap[$slug] ?? 'public';
-            if ($vis === 'public') {
-                $filtered[] = $doc;
+            $meta = $accessMap[$slug] ?? ['visibility' => 'public', 'status' => Navigation::DEFAULT_STATUS];
+            $vis = $meta['visibility'];
+            if ($vis === 'admin_only') {
+                continue;
             }
+            if ($vis === 'logged_in' && !$isViewer) {
+                continue;
+            }
+            if (!Navigation::isChapterVisibleForStatus(['status' => $meta['status']], false, $canViewDrafts, $canViewArchived)) {
+                continue;
+            }
+            $filtered[] = $doc;
         }
         return $filtered;
     }
 
-    private static function isSlugAccessibleForCaller(string $slug, bool $isAdmin, bool $isViewer): bool {
-        if ($isAdmin || $isViewer) {
+    private static function isSlugAccessibleForCaller(string $slug, bool $isAdmin, bool $isViewer, bool $canViewDrafts = false, bool $canViewArchived = false): bool {
+        if ($isAdmin) {
             return true;
         }
-        $visMap = self::buildVisibilityMap();
-        $vis = $visMap[$slug] ?? 'public';
-        return $vis === 'public';
+        $accessMap = self::buildDocAccessMap();
+        $meta = $accessMap[$slug] ?? ['visibility' => 'public', 'status' => Navigation::DEFAULT_STATUS];
+        $vis = $meta['visibility'];
+        if ($vis === 'admin_only') {
+            return false;
+        }
+        if ($vis === 'logged_in' && !$isViewer) {
+            return false;
+        }
+        return Navigation::isChapterVisibleForStatus(['status' => $meta['status']], false, $canViewDrafts, $canViewArchived);
     }
 
     public static function buildSystemPrompt(
@@ -232,15 +248,17 @@ class WikiChatService {
         ?string $activeSlug,
         bool $includeActiveDoc,
         bool $isAdmin,
-        bool $isViewer
+        bool $isViewer,
+        bool $canViewDrafts = false,
+        bool $canViewArchived = false
     ): array {
         $config = Config::load();
         $settings = self::getChatSettings($config);
         $wikiTitle = $config['title'] ?? 'Standalone Qwiki';
         $siteDesc = $config['siteDescription'] ?? '';
 
-        $rawDocs = LlmAccess::buildDocumentTree($keyRecord);
-        $scopedDocs = self::filterDocsForCaller($rawDocs, $isAdmin, $isViewer);
+        $rawDocs = LlmAccess::buildDocumentTree($keyRecord, null, $canViewDrafts, $canViewArchived);
+        $scopedDocs = self::filterDocsForCaller($rawDocs, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived);
 
         $indexLines = [];
         foreach ($scopedDocs as $doc) {
@@ -285,8 +303,8 @@ class WikiChatService {
             . $llmsTxt . "\n";
 
         $activeDoc = null;
-        if ($includeActiveDoc && !empty($activeSlug) && self::isSlugAccessibleForCaller($activeSlug, $isAdmin, $isViewer)) {
-            $docRes = LlmAccess::retrieveDocument($keyRecord, $activeSlug, 0, self::MAX_ACTIVE_DOC_CHARS, false, false);
+        if ($includeActiveDoc && !empty($activeSlug) && self::isSlugAccessibleForCaller($activeSlug, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived)) {
+            $docRes = LlmAccess::retrieveDocument($keyRecord, $activeSlug, 0, self::MAX_ACTIVE_DOC_CHARS, false, false, $canViewDrafts, $canViewArchived);
             if (!empty($docRes['success']) && !empty($docRes['document'])) {
                 $doc = $docRes['document'];
                 $activeDoc = [
@@ -388,13 +406,15 @@ class WikiChatService {
         array $args,
         array $keyRecord,
         bool $isAdmin,
-        bool $isViewer
+        bool $isViewer,
+        bool $canViewDrafts = false,
+        bool $canViewArchived = false
     ): array {
         switch ($name) {
             case 'qwiki_list_tree':
                 $category = isset($args['category']) ? trim((string)$args['category']) : '';
-                $rawDocs = LlmAccess::buildDocumentTree($keyRecord, $category);
-                $docs = self::filterDocsForCaller($rawDocs, $isAdmin, $isViewer);
+                $rawDocs = LlmAccess::buildDocumentTree($keyRecord, $category, $canViewDrafts, $canViewArchived);
+                $docs = self::filterDocsForCaller($rawDocs, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived);
                 return [
                     'result' => [
                         'success' => true,
@@ -415,8 +435,8 @@ class WikiChatService {
             case 'qwiki_search_documents':
                 $query = trim((string)($args['query'] ?? ''));
                 $limit = isset($args['limit']) ? max(1, min(20, (int)$args['limit'])) : 8;
-                $rawMatches = LlmAccess::searchDocuments($keyRecord, $query, $limit * 2);
-                $matches = array_slice(self::filterDocsForCaller($rawMatches, $isAdmin, $isViewer), 0, $limit);
+                $rawMatches = LlmAccess::searchDocuments($keyRecord, $query, $limit * 2, $canViewDrafts, $canViewArchived);
+                $matches = array_slice(self::filterDocsForCaller($rawMatches, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived), 0, $limit);
                 $matchSources = [];
                 foreach (array_slice($matches, 0, 3) as $m) {
                     if (!empty($m['slug'])) {
@@ -440,7 +460,7 @@ class WikiChatService {
 
             case 'qwiki_get_document':
                 $slug = trim((string)($args['slug'] ?? ''));
-                if ($slug === '' || !self::isSlugAccessibleForCaller($slug, $isAdmin, $isViewer)) {
+                if ($slug === '' || !self::isSlugAccessibleForCaller($slug, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived)) {
                     return [
                         'result' => [
                             'success' => false,
@@ -455,7 +475,7 @@ class WikiChatService {
                 $includeComments = !empty($args['include_comments']);
                 $includeTalk = !empty($args['include_talk']);
 
-                $res = LlmAccess::retrieveDocument($keyRecord, $slug, $offset, $limit, $includeComments, $includeTalk);
+                $res = LlmAccess::retrieveDocument($keyRecord, $slug, $offset, $limit, $includeComments, $includeTalk, $canViewDrafts, $canViewArchived);
                 $source = null;
                 if (!empty($res['success']) && !empty($res['document'])) {
                     $source = [
@@ -512,12 +532,14 @@ class WikiChatService {
 
         $isAdmin = Auth::isAdmin();
         $isViewer = Auth::isViewer();
+        $canViewDrafts = Auth::canViewDrafts();
+        $canViewArchived = Auth::canViewArchived();
 
         // Demo mode deterministic fallback if no real API key is configured
         $creds = self::resolveLlmCredentials();
         if (Config::isDemoMode() && empty($creds['apiKey']) && $httpTransport === null) {
             $matches = array_slice(
-                self::filterDocsForCaller(LlmAccess::searchDocuments($keyRecord, $message, 5), $isAdmin, $isViewer),
+                self::filterDocsForCaller(LlmAccess::searchDocuments($keyRecord, $message, 5, $canViewDrafts, $canViewArchived), $isAdmin, $isViewer, $canViewDrafts, $canViewArchived),
                 0,
                 3
             );
@@ -545,7 +567,7 @@ class WikiChatService {
             return ['success' => false, 'code' => 403, 'error' => 'No Gemini API key is configured.'];
         }
 
-        $promptInfo = self::buildSystemPrompt($keyRecord, $activeSlug, $includeActiveDoc, $isAdmin, $isViewer);
+        $promptInfo = self::buildSystemPrompt($keyRecord, $activeSlug, $includeActiveDoc, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived);
         $sysPrompt = $promptInfo['prompt'];
 
         $contents = [];
@@ -676,7 +698,7 @@ class WikiChatService {
             foreach ($functionCalls as $fc) {
                 $fnName = (string)($fc['name'] ?? '');
                 $fnArgs = isset($fc['args']) && is_array($fc['args']) ? $fc['args'] : [];
-                $exec = self::executeToolCall($fnName, $fnArgs, $keyRecord, $isAdmin, $isViewer);
+                $exec = self::executeToolCall($fnName, $fnArgs, $keyRecord, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived);
 
                 $toolCallsLog[] = [
                     'name' => $fnName,

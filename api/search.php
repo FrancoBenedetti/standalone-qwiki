@@ -16,6 +16,8 @@ $config = Config::load();
 $baseDir = Config::getBaseDir();
 $isAdmin = Auth::isAdmin();
 $isViewer = Auth::isViewer();
+$canViewDrafts = Auth::canViewDrafts();
+$canViewArchived = Auth::canViewArchived();
 
 require_once __DIR__ . '/../lib/Core/RemoteContentManager.php';
 
@@ -36,7 +38,7 @@ if (empty($query)) {
 $results = [];
 $extManager = ExtensionManager::getInstance();
 
-function search_node_tree($node, $query, $isAdmin, $isViewer, $baseDir, $extManager, &$results) {
+function search_node_tree($node, $query, $isAdmin, $isViewer, $baseDir, $extManager, &$results, bool $canViewDrafts = false, bool $canViewArchived = false) {
     $visibility = $node['visibility'] ?? 'public';
     if (!$isAdmin) {
         if ($visibility === 'admin_only') return;
@@ -46,14 +48,14 @@ function search_node_tree($node, $query, $isAdmin, $isViewer, $baseDir, $extMana
     if (!empty($node['items'])) {
         foreach ($node['items'] as $item) {
             if (isset($item['type']) && $item['type'] === 'folder') {
-                search_node_tree($item, $query, $isAdmin, $isViewer, $baseDir, $extManager, $results);
+                search_node_tree($item, $query, $isAdmin, $isViewer, $baseDir, $extManager, $results, $canViewDrafts, $canViewArchived);
             } else {
                 $itemVis = $item['visibility'] ?? 'public';
                 if (!$isAdmin) {
                     if ($itemVis === 'admin_only') continue;
                     if ($itemVis === 'logged_in' && !$isViewer) continue;
                 }
-                if (!Navigation::isChapterVisibleForStatus($item, $isAdmin)) continue;
+                if (!Navigation::isChapterVisibleForStatus($item, $isAdmin, $canViewDrafts, $canViewArchived)) continue;
                 $isMatch = false;
 
                 // 1. Match title
@@ -102,7 +104,7 @@ if (!empty($config['books'])) {
                 }
             }
         } else {
-            search_node_tree($book, $query, $isAdmin, $isViewer, $baseDir, $extManager, $results);
+            search_node_tree($book, $query, $isAdmin, $isViewer, $baseDir, $extManager, $results, $canViewDrafts, $canViewArchived);
         }
     }
 }

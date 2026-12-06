@@ -430,7 +430,7 @@ class LlmAccess {
      * @param string|null $categoryFilter Optional category query filter
      * @return array Array of scoped document items with metadata
      */
-    public static function buildDocumentTree(array $keyRecord, ?string $categoryFilter = null): array {
+    public static function buildDocumentTree(array $keyRecord, ?string $categoryFilter = null, bool $canViewDrafts = false, bool $canViewArchived = false): array {
         $config = Config::load();
         $books = $config['books'] ?? [];
         $baseDir = Config::getBaseDir();
@@ -447,7 +447,7 @@ class LlmAccess {
 
         $documents = [];
 
-        $traverse = function($nodes, $bookId, $folderId, $parentVisibility, $inAuthorizedScope, $categoryBreadcrumb) use (&$traverse, &$documents, $keyRecord, $targetScopeId, $requestedCategory, $baseDir, $baseUrl) {
+        $traverse = function($nodes, $bookId, $folderId, $parentVisibility, $inAuthorizedScope, $categoryBreadcrumb) use (&$traverse, &$documents, $keyRecord, $targetScopeId, $requestedCategory, $baseDir, $baseUrl, $canViewDrafts, $canViewArchived) {
             foreach ($nodes as $node) {
                 $nodeId = $node['id'] ?? $node['slug'] ?? '';
                 $nodeTitle = $node['title'] ?? $nodeId;
@@ -458,7 +458,7 @@ class LlmAccess {
                 }
 
                 $isFolder = (isset($node['type']) && strtolower($node['type']) === 'folder') || !empty($node['items']);
-                if (!$isFolder && class_exists('\Qwiki\Core\Navigation') && !Navigation::isChapterVisibleForStatus($node, false)) {
+                if (!$isFolder && class_exists('\Qwiki\Core\Navigation') && !Navigation::isChapterVisibleForStatus($node, false, $canViewDrafts, $canViewArchived)) {
                     continue;
                 }
 
@@ -592,14 +592,14 @@ class LlmAccess {
      * @param bool $includeTalk Whether to include editorial talk pages
      * @return array [success => bool, code => int, error => string|null, document => array|null]
      */
-    public static function retrieveDocument(array $keyRecord, string $slug, int $offset = 0, int $limit = 0, bool $includeComments = false, bool $includeTalk = false): array {
+    public static function retrieveDocument(array $keyRecord, string $slug, int $offset = 0, int $limit = 0, bool $includeComments = false, bool $includeTalk = false, bool $canViewDrafts = false, bool $canViewArchived = false): array {
         $slug = trim($slug);
         if (empty($slug)) {
             return ['success' => false, 'code' => 400, 'error' => 'Document slug is required for mode=doc.'];
         }
 
         // Get the scoped tree for this key
-        $scopedDocs = self::buildDocumentTree($keyRecord);
+        $scopedDocs = self::buildDocumentTree($keyRecord, null, $canViewDrafts, $canViewArchived);
         $matchedDocMeta = null;
 
         foreach ($scopedDocs as $doc) {
@@ -614,7 +614,7 @@ class LlmAccess {
             $config = Config::load();
             $fullChapter = Navigation::findChapterBySlug($config['books'] ?? [], $slug);
 
-            if ($fullChapter && Navigation::isChapterVisibleForStatus($fullChapter, false)) {
+            if ($fullChapter && Navigation::isChapterVisibleForStatus($fullChapter, false, $canViewDrafts, $canViewArchived)) {
                 $resolvedType = self::detectItemType($fullChapter);
                 if (!self::isTypePermitted($resolvedType, $keyRecord)) {
                     return [
@@ -1041,13 +1041,13 @@ class LlmAccess {
      * @param int $limit Maximum results to return
      * @return array
      */
-    public static function searchDocuments(array $keyRecord, string $query, int $limit = 10): array {
+    public static function searchDocuments(array $keyRecord, string $query, int $limit = 10, bool $canViewDrafts = false, bool $canViewArchived = false): array {
         $query = strtolower(trim($query));
         if (empty($query)) {
             return [];
         }
 
-        $scopedDocs = self::buildDocumentTree($keyRecord);
+        $scopedDocs = self::buildDocumentTree($keyRecord, null, $canViewDrafts, $canViewArchived);
         $baseDir = Config::getBaseDir();
         $extManager = ExtensionManager::getInstance();
         $config = Config::load();

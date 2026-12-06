@@ -38,6 +38,8 @@ if (!empty($feedToken) && !$hasValidToken) {
 $isLoggedIn = Auth::isViewer() || Auth::isAdmin();
 $isViewer = $isLoggedIn || $hasValidToken;
 $isAdmin = Auth::isAdmin();
+$canViewDrafts = Auth::canViewDrafts();
+$canViewArchived = Auth::canViewArchived();
 
 // 2. If private portal mode is enabled, require authentication or a valid token
 if (!empty($config['requireLoginToView']) && !$isViewer) {
@@ -200,7 +202,7 @@ function processSingleFeedItem($item, &$items, $bookId, $folderId, $isViewer = f
 }
 
 // Gather feed items (markdown, pdf, gdoc) under a node
-function gatherFeedItems($node, &$items, $bookId, $folderId, $isViewer = false, $isAdmin = false, $parentVisibility = 'public') {
+function gatherFeedItems($node, &$items, $bookId, $folderId, $isViewer = false, $isAdmin = false, $parentVisibility = 'public', bool $canViewDrafts = false, bool $canViewArchived = false) {
     $effectiveVis = resolveEffectiveVisibility($node['visibility'] ?? null, $parentVisibility);
     $nodeCopy = $node;
     $nodeCopy['visibility'] = $effectiveVis;
@@ -216,15 +218,15 @@ function gatherFeedItems($node, &$items, $bookId, $folderId, $isViewer = false, 
             foreach ($nodeCopy['items'] as $item) {
                 $itemIsFolder = (isset($item['type']) && strtolower($item['type']) === 'folder') || !empty($item['items']);
                 if ($itemIsFolder) {
-                    gatherFeedItems($item, $items, $bookId, $item['id'] ?? $item['slug'] ?? $folderId, $isViewer, $isAdmin, $effectiveVis);
+                    gatherFeedItems($item, $items, $bookId, $item['id'] ?? $item['slug'] ?? $folderId, $isViewer, $isAdmin, $effectiveVis, $canViewDrafts, $canViewArchived);
                 } else {
-                    if (!\Qwiki\Core\Navigation::isChapterVisibleForStatus($item, $isAdmin)) continue;
+                    if (!\Qwiki\Core\Navigation::isChapterVisibleForStatus($item, $isAdmin, $canViewDrafts, $canViewArchived)) continue;
                     processSingleFeedItem($item, $items, $bookId, $folderId, $isViewer, $isAdmin, $effectiveVis);
                 }
             }
         }
     } else {
-        if (!Navigation::isChapterVisibleForStatus($nodeCopy, $isAdmin)) return;
+        if (!Navigation::isChapterVisibleForStatus($nodeCopy, $isAdmin, $canViewDrafts, $canViewArchived)) return;
         processSingleFeedItem($nodeCopy, $items, $bookId, $folderId, $isViewer, $isAdmin, $effectiveVis);
     }
 }
@@ -235,7 +237,7 @@ if (empty($categoryId)) {
     // If no category specified, gather all files across all books
     foreach ($config['books'] ?? [] as $book) {
         $bId = $book['id'] ?? $book['slug'] ?? '';
-        gatherFeedItems($book, $feedFiles, $bId, $bId, $isViewer, $isAdmin, $book['visibility'] ?? 'public');
+        gatherFeedItems($book, $feedFiles, $bId, $bId, $isViewer, $isAdmin, $book['visibility'] ?? 'public', $canViewDrafts, $canViewArchived);
     }
     $targetCategory = ['title' => 'All Updates'];
 } else {
@@ -259,7 +261,7 @@ if (empty($categoryId)) {
         exit;
     }
 
-    gatherFeedItems($targetCategory, $feedFiles, $foundBookId, $foundFolderId, $isViewer, $isAdmin, $targetCategory['visibility'] ?? 'public');
+    gatherFeedItems($targetCategory, $feedFiles, $foundBookId, $foundFolderId, $isViewer, $isAdmin, $targetCategory['visibility'] ?? 'public', $canViewDrafts, $canViewArchived);
 }
 
 // Sort by mtime descending

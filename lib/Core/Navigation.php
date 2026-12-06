@@ -139,7 +139,7 @@ class Navigation {
         return null;
     }
 
-    public static function flattenNavTree($node, $bookId, &$flatList, $isAdmin = false, $isViewer = false) {
+    public static function flattenNavTree($node, $bookId, &$flatList, $isAdmin = false, $isViewer = false, bool $canViewDrafts = false, bool $canViewArchived = false) {
         $visibility = $node['visibility'] ?? 'public';
         if (!$isAdmin) {
             if ($visibility === 'admin_only') return;
@@ -149,7 +149,7 @@ class Navigation {
         if (!empty($node['items'])) {
             foreach ($node['items'] as $item) {
                 if (isset($item['type']) && $item['type'] === 'folder') {
-                    self::flattenNavTree($item, $bookId, $flatList, $isAdmin, $isViewer);
+                    self::flattenNavTree($item, $bookId, $flatList, $isAdmin, $isViewer, $canViewDrafts, $canViewArchived);
                 } elseif (isset($item['type']) && $item['type'] === 'link') {
                     // Hyperlinks are excluded from sequential reading list
                     continue;
@@ -160,7 +160,7 @@ class Navigation {
                         if ($chVis === 'admin_only') continue;
                         if ($chVis === 'logged_in' && !$isViewer) continue;
                     }
-                    if (!self::isChapterVisibleForStatus($ch, $isAdmin)) continue;
+                    if (!self::isChapterVisibleForStatus($ch, $isAdmin, $canViewDrafts, $canViewArchived)) continue;
                     $nodeId = $node['id'] ?? '';
                     if ($nodeId === $bookId) {
                         $linkUrl = urlencode($bookId) . "/" . urlencode($ch['slug'] ?? '');
@@ -178,13 +178,14 @@ class Navigation {
         }
     }
 
-    public static function renderLinkItem($item, $bookId = '', $depth = 0, $isAdmin = false, $isViewer = false, $showDocTypesOnlyToAdmin = true) {
+    public static function renderLinkItem($item, $bookId = '', $depth = 0, $isAdmin = false, $isViewer = false, $showDocTypesOnlyToAdmin = true, bool $canManageStructure = false) {
         $visibility = $item['visibility'] ?? 'public';
         if (!$isAdmin) {
             if ($visibility === 'admin_only') return;
             if ($visibility === 'logged_in' && !$isViewer) return;
         }
 
+        $canEditStructure = $isAdmin || $canManageStructure;
         $title = $item['title'] ?? 'Link';
         $slug = $item['slug'] ?? '';
         $rawUrl = $item['url'] ?? '#';
@@ -199,16 +200,16 @@ class Navigation {
         $safeTitle = htmlspecialchars($title);
         $safeSlug = htmlspecialchars($slug);
 
-        $docDragAttr = $isAdmin ? "draggable='true' data-drag-type='document' data-doc-title='{$safeTitle}' data-doc-slug='{$safeSlug}' data-doc-type='link' data-doc-url='{$safeUrl}' data-doc-editurl='' data-doc-file='' data-doc-theme='{$chTheme}' data-doc-description='{$chDesc}' data-doc-image='{$chImg}'" : "";
+        $docDragAttr = $canEditStructure ? "draggable='true' data-drag-type='document' data-doc-title='{$safeTitle}' data-doc-slug='{$safeSlug}' data-doc-type='link' data-doc-url='{$safeUrl}' data-doc-editurl='' data-doc-file='' data-doc-theme='{$chTheme}' data-doc-description='{$chDesc}' data-doc-image='{$chImg}'" : "";
 
         echo "<a href='{$safeUrl}' {$targetAttr} class='nav-link nav-link-hyperlink {$depthClass}' {$docDragAttr}>";
         echo "<span class='nav-link-title-container'>";
-        if ($isAdmin) echo "<span class='drag-handle' title='" . htmlspecialchars(\__('sidebar.drag_reorder', 'Drag to reorder')) . "'>⣿</span> ";
+        if ($canEditStructure) echo "<span class='drag-handle' title='" . htmlspecialchars(\__('sidebar.drag_reorder', 'Drag to reorder')) . "'>⣿</span> ";
         if ($depth === 0) echo "<span class='top-link-icon'>🔗</span> ";
         echo "{$safeTitle}</span>";
 
         echo "<span class='nav-link-actions-container'>";
-        if ($isAdmin) {
+        if ($canEditStructure) {
             echo "<button type='button' class='btn-edit-link-icon' data-book-id='" . htmlspecialchars($bookId) . "' data-slug='{$safeSlug}' data-title='{$safeTitle}' data-url='{$safeUrl}' data-description='{$chDesc}' data-visibility='" . htmlspecialchars($visibility) . "' title='" . htmlspecialchars(\__('sidebar.edit_link', 'Edit Link')) . "'>⚙️</button> ";
         }
 
@@ -223,7 +224,7 @@ class Navigation {
         echo "</a>";
     }
 
-    public static function renderSidebarNode($node, $bookId, $activePathIds, $activeChapterSlug, $depth = 0, $isAdmin = false, $isViewer = false, $showDocTypesOnlyToAdmin = true, $extensionManager = null) {
+    public static function renderSidebarNode($node, $bookId, $activePathIds, $activeChapterSlug, $depth = 0, $isAdmin = false, $isViewer = false, $showDocTypesOnlyToAdmin = true, $extensionManager = null, bool $canViewDrafts = false, bool $canViewArchived = false, bool $canManageStructure = false) {
         $visibility = $node['visibility'] ?? 'public';
         if (!$isAdmin) {
             if ($visibility === 'admin_only') return;
@@ -231,7 +232,7 @@ class Navigation {
         }
 
         if (($node['type'] ?? '') === 'link') {
-            self::renderLinkItem($node, '', $depth, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin);
+            self::renderLinkItem($node, '', $depth, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin, $canManageStructure);
             return;
         }
 
@@ -240,6 +241,7 @@ class Navigation {
             return;
         }
 
+        $canEditStructure = $isAdmin || $canManageStructure;
         $nodeId = $node['id'] ?? '';
         $nodeTitle = $node['title'] ?? $node['name'] ?? '';
         $nodeDesc = htmlspecialchars($node['description'] ?? $node['desc'] ?? '');
@@ -255,7 +257,7 @@ class Navigation {
         $catReadOnlyAttr = $isCatDirectlyReadOnly ? "data-category-readonly='1'" : "";
         $catProtectedAttr = $isCatProtected ? "data-category-protected='1'" : "";
 
-        $draggableAttr = $isAdmin ? "draggable='true' data-drag-type='category' data-node-id='" . htmlspecialchars($nodeId) . "' data-node-title='" . htmlspecialchars($nodeTitle) . "' data-node-description='{$nodeDesc}' data-node-visibility='{$nodeVis}' data-node-theme='{$nodeTheme}' data-node-folder='{$nodeFolder}' {$catReadOnlyAttr} {$catProtectedAttr}" : "";
+        $draggableAttr = $canEditStructure ? "draggable='true' data-drag-type='category' data-node-id='" . htmlspecialchars($nodeId) . "' data-node-title='" . htmlspecialchars($nodeTitle) . "' data-node-description='{$nodeDesc}' data-node-visibility='{$nodeVis}' data-node-theme='{$nodeTheme}' data-node-folder='{$nodeFolder}' {$catReadOnlyAttr} {$catProtectedAttr}" : "";
 
         $headerTitleAttr = ($nodeDesc !== '') ? " title='{$nodeDesc}'" : "";
 
@@ -263,7 +265,7 @@ class Navigation {
         echo "<div class='nav-category-item {$indentClass} " . ($isExpanded ? '' : 'collapsed') . "' data-category-id='{$safeNodeId}' {$draggableAttr}>";
         echo "<div class='nav-category-header'{$headerTitleAttr}>";
         echo "<span>";
-        if ($isAdmin) echo "<span class='drag-handle' title='" . htmlspecialchars(\__('sidebar.drag_reorder', 'Drag to reorder')) . "'>⣿</span> ";
+        if ($canEditStructure) echo "<span class='drag-handle' title='" . htmlspecialchars(\__('sidebar.drag_reorder', 'Drag to reorder')) . "'>⣿</span> ";
         echo "{$icon} " . htmlspecialchars($nodeTitle);
         if ($isCatProtected) {
             $lockTitle = $isCatDirectlyReadOnly
@@ -273,7 +275,7 @@ class Navigation {
         }
         echo "</span>";
         echo "<span class='header-actions-inline'>";
-        if ($isAdmin) {
+        if ($canEditStructure) {
             $catAllowComments = !empty($node['allowComments']) ? '1' : '0';
             $catAllowTalk = isset($node['allowTalk']) ? ($node['allowTalk'] ? '1' : '0') : '0';
             echo "<button class='btn-edit-cat-icon' data-book-id='" . htmlspecialchars($nodeId) . "' data-book-title='" . htmlspecialchars($nodeTitle) . "' data-book-description='{$nodeDesc}' data-book-theme='{$nodeTheme}' data-book-visibility='{$nodeVis}' data-book-readonly='" . ($isCatDirectlyReadOnly ? '1' : '0') . "' data-book-protected='" . ($isCatProtected ? '1' : '0') . "' data-book-allow-comments='{$catAllowComments}' data-book-allow-talk='{$catAllowTalk}' title='" . htmlspecialchars(\__('sidebar.edit_category', 'Edit Category')) . "'>⚙️</button> ";
@@ -287,9 +289,9 @@ class Navigation {
         if (!empty($node['items'])) {
             foreach ($node['items'] as $item) {
                 if (isset($item['type']) && $item['type'] === 'folder') {
-                    self::renderSidebarNode($item, $bookId, $activePathIds, $activeChapterSlug, $depth + 1, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin, $extensionManager);
+                    self::renderSidebarNode($item, $bookId, $activePathIds, $activeChapterSlug, $depth + 1, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin, $extensionManager, $canViewDrafts, $canViewArchived, $canManageStructure);
                 } elseif (isset($item['type']) && $item['type'] === 'link') {
-                    self::renderLinkItem($item, $nodeId, $depth + 1, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin);
+                    self::renderLinkItem($item, $nodeId, $depth + 1, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin, $canManageStructure);
                 } else {
                     $ch = $item;
                     $chVis = $ch['visibility'] ?? 'public';
@@ -297,7 +299,7 @@ class Navigation {
                         if ($chVis === 'admin_only') continue;
                         if ($chVis === 'logged_in' && !$isViewer) continue;
                     }
-                    if (!self::isChapterVisibleForStatus($ch, $isAdmin)) continue;
+                    if (!self::isChapterVisibleForStatus($ch, $isAdmin, $canViewDrafts, $canViewArchived)) continue;
                     $isActive = ($isExpanded && $activeChapterSlug === ($ch['slug'] ?? ''));
                     $docType = strtolower($ch['type'] ?? 'markdown');
                     $badgeClass = 'badge-' . htmlspecialchars($docType);
@@ -313,14 +315,14 @@ class Navigation {
                     $chImg = htmlspecialchars($ch['image'] ?? '');
                     $isChReadOnly = !empty($ch['readOnly']) || (isset($ch['editable']) && $ch['editable'] === false) || $docType === 'remote';
                     $readOnlyAttr = $isChReadOnly ? "data-doc-readonly='1'" : "";
-                    $docDragAttr = $isAdmin ? "draggable='true' data-drag-type='document' data-doc-title='" . htmlspecialchars($ch['title'] ?? '') . "' data-doc-slug='" . htmlspecialchars($ch['slug'] ?? '') . "' data-doc-type='" . htmlspecialchars($docType) . "' data-doc-url='" . htmlspecialchars($ch['url'] ?? '') . "' data-doc-editurl='" . htmlspecialchars($ch['editUrl'] ?? '') . "' data-doc-file='" . htmlspecialchars($ch['file'] ?? '') . "' data-doc-theme='{$chTheme}' data-doc-description='{$chDesc}' data-doc-image='{$chImg}' {$readOnlyAttr}" : "";
+                    $docDragAttr = $canEditStructure ? "draggable='true' data-drag-type='document' data-doc-title='" . htmlspecialchars($ch['title'] ?? '') . "' data-doc-slug='" . htmlspecialchars($ch['slug'] ?? '') . "' data-doc-type='" . htmlspecialchars($docType) . "' data-doc-url='" . htmlspecialchars($ch['url'] ?? '') . "' data-doc-editurl='" . htmlspecialchars($ch['editUrl'] ?? '') . "' data-doc-file='" . htmlspecialchars($ch['file'] ?? '') . "' data-doc-theme='{$chTheme}' data-doc-description='{$chDesc}' data-doc-image='{$chImg}' {$readOnlyAttr}" : "";
 
                     echo "<a href='{$linkUrl}' class='nav-link " . ($isActive ? 'active' : '') . "' {$docDragAttr}>";
                     echo "<span>";
-                    if ($isAdmin) echo "<span class='drag-handle' title='" . htmlspecialchars(\__('sidebar.drag_reorder', 'Drag to reorder')) . "'>⣿</span> ";
+                    if ($canEditStructure) echo "<span class='drag-handle' title='" . htmlspecialchars(\__('sidebar.drag_reorder', 'Drag to reorder')) . "'>⣿</span> ";
                     echo htmlspecialchars($ch['title'] ?? '') . "</span>";
                     $chStatus = strtolower($ch['status'] ?? self::DEFAULT_STATUS);
-                    if ($isAdmin && $chStatus !== self::DEFAULT_STATUS) {
+                    if (($isAdmin || $canViewDrafts || $canViewArchived) && $chStatus !== self::DEFAULT_STATUS) {
                         $statusLabel = \__('status.' . $chStatus, ucfirst($chStatus));
                         echo " <span class='nav-status-pill status-" . htmlspecialchars($chStatus) . "' title='" . htmlspecialchars(\__('sidebar.status_title', 'Status: {status}', ['status' => $statusLabel])) . "'>●</span>";
                     }
@@ -1035,14 +1037,20 @@ class Navigation {
 
     /**
      * Checks whether a chapter should be visible to the current user based on lifecycle status.
-     * Draft and archived documents are hidden from non-admins.
+     * Draft and archived documents are hidden unless the caller has the corresponding capability.
      */
-    public static function isChapterVisibleForStatus(array $chapter, bool $isAdmin = false): bool {
+    public static function isChapterVisibleForStatus(array $chapter, bool $isAdmin = false, bool $canViewDrafts = false, bool $canViewArchived = false): bool {
         if ($isAdmin) {
             return true;
         }
         $status = strtolower(trim($chapter['status'] ?? self::DEFAULT_STATUS));
-        return !in_array($status, ['draft', 'archived'], true);
+        if ($status === 'draft') {
+            return $canViewDrafts;
+        }
+        if ($status === 'archived') {
+            return $canViewArchived;
+        }
+        return true;
     }
 }
 
