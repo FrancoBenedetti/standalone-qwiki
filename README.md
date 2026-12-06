@@ -71,8 +71,11 @@ Admins can control whether documentation is publicly readable or requires authen
 - **🌐 Navigation Hyperlinks & Smart Tab Routing**: Embed external and internal hyperlinks directly into the navigation tree at root level or nested inside categories. Features automatic tab routing (`target="_blank" rel="noopener noreferrer"` for external domains, `target="_self"` for same-domain), status indicator badges, drag-and-drop reordering, and search integration.
 - **🖐️ Drag-and-Drop Menu Reordering**: Authenticated Admins can drag items using visual handles (`⣿`) to reorder documents, nest items into categories/sub-folders, or reorder top-level categories. Changes sync instantly to `qwiki.json`.
 - **↔️ Resizable Sidebar Menu**: Click and drag the right border of the sidebar menu to adjust width (`200px` to `550px`). Preferred width is saved in `localStorage`.
-- **👥 Multi-User Management & RBAC**:
-  - **Admin**: Full rights to edit categories, create documents, upload media, reorder menus, manage users, and 1-click verify user email addresses directly from the Users modal.
+- **👥 Multi-User Management & Granular RBAC**:
+  - **Admin**: Full rights to edit categories, create/publish documents, manage users, LLM/API keys, settings, themes, subwikis, backups, updates, and destructive Trash purging.
+  - **Editor**: Combines Creator + Reviewer rights, plus adding/editing categories, moving chapters across categories (`reorder_tree`), managing navigation links, and using **Postbox**.
+  - **Reviewer**: View all lifecycle states (`draft`, `review`, `published`, `archived`), edit content, approve/publish/archive documents, view revisions and read-only Activity Log, and restore from Trash.
+  - **Creator**: Author new documents (created as `draft`), edit/replace `draft`, `review`, and `published` documents, upload media, view revisions, and submit pages for `review`.
   - **Viewer**: Read-only documentation access.
   - **Dual Sign-in**: Authenticate seamlessly using either account username or registered email address.
   - Passwords encrypted using native PHP Bcrypt (`password_hash()`).

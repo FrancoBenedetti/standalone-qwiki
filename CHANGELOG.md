@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.21.0] - Granular Editorial RBAC Roles - 2026-12-06
+
+### 🛡️ Access Control & Editorial Workflow
+- **Granular Role & Capability Matrix (`lib/Core/Auth.php`)**: Added three new editorial roles — **`creator`**, **`reviewer`**, and **`editor`** — alongside existing `viewer` and `admin` roles, backed by centralized capability helpers (`canViewDrafts()`, `canViewArchived()`, `canViewAdminOnlyNodes()`, `canEditContent()`, `canSubmitForReview()`, `canPublish()`, `canDeleteContent()`, `canRestoreTrash()`, `canManageStructure()`, `canUsePostbox()`, `canViewActivityLog()`, `isAdmin()`). `twoFactorPolicy === 'required_admins'` remains scoped strictly to `admin`.
+- **Role-Scoped Lifecycle & Discovery Filtering (`lib/Core/Navigation.php`, `api/search.php`, `api/feed.php`, `lib/Core/LlmAccess.php`, `assets/extensions/tool-wiki-chat/WikiChatService.php`)**: Updated `Navigation::isChapterVisibleForStatus()`, search, RSS feeds, and WikiChat filtering so `creator` sees `draft`, `review`, and `published` pages, `reviewer`/`editor` additionally see `archived` pages, and `admin_only` nodes remain strictly hidden from all non-admins.
+- **API & Field-Level Enforcement (`api/admin.php`)**: Replaced binary `Auth::isAdmin()` checks with per-action capability guards and field-level checks. Enforces forced `status = 'draft'` on creation for `creator`, blocks `creator` from publishing, archiving, or unpublishing `published` documents (while allowing in-place edits on `published` docs), preserves hidden `admin_only` nodes during `editor` `reorder_tree`, restricts hyperlink management to `canManageStructure()`, and enforces `admin_only`, `archived`, and `readOnly` (including `shareKey` and `folder`-path) protections.
+- **Extension Capability Gating (`lib/Core/ExtensionManager.php`, `assets/extensions/`)**: Added `ExtensionManager::canAccessUtility()` supporting `requiredCapability` / `allowedRoles` with `adminOnly` fallback. Enabled `tool-postbox` for `editor` + `admin` (redacting tokens/settings/CLI download and `readOnly` escalation from `editor`), `tool-activity-log` read/export for `reviewer`/`editor` (keeping purge/privacy settings `admin`-only), `tool-revisions`/`page-form`/`page-html`/`tool-gallery`/`tool-ai-visuals`/`tool-gemini-assistant` content actions for `canEditContent()`, and `tool-comments`/`tool-talk` moderation for `canPublish()`.
+- **Scoped Action Menu, Sidebar, Modals & Localization (`index.php`, `templates/modals/`, `assets/js/app.js`, `assets/extensions/tool-language/locales/`)**: Split **Content Management** (`Trash Bin` restore) from `admin`-only **Administration** (`Settings`, `Users`, `LLM & API Access`, `Subwikis`, `Updates`), scoped sidebar/chapter-header/modal controls via `window.QWIKI_CAPS`, added Afrikaans (`af.json`) and Italian (`it.json`) translations for all new role/menu keys, and added comprehensive RBAC test suites (`tests/rbac_*_test.php`).
+
+---
+
 ## [1.20.34] - Responsive Content Header - 2026-12-03
 
 ### 🎨 UI & Responsive Layout

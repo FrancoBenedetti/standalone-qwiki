@@ -42,7 +42,10 @@ Standalone Qwiki enables administrators to manage which extensions are active on
 
 1. Click **`👥 Users`** in the header menu.
 2. **Add User**: Enter a username, optional email address, password, and select a role:
-   - **Admin**: Full rights to create, edit, upload, reorder navigation, and manage users.
+   - **Admin**: Full rights to manage content, categories, users, settings, LLM/API keys, themes, subwikis, backups, updates, and destructive Trash purging.
+   - **Editor**: Combines Creator + Reviewer rights, plus adding/editing categories, moving chapters between categories, managing navigation links, and using **Postbox**.
+   - **Reviewer**: View all lifecycle states (`draft`, `review`, `published`, `archived`), edit content, publish/archive documents, view revisions and read-only Activity Log, and restore items from Trash.
+   - **Creator**: Author new documents (created as `draft`), edit/replace `draft`, `review`, and `published` documents, upload media, view revisions, and submit pages for `review`.
    - **Viewer**: Read-only documentation access.
    - Users can subsequently sign in using either their account username or their configured email address.
 3. **1-Click Email Verification**: Click the **`✓ Verify`** button next to any unverified user email to immediately mark it as verified without waiting for outbound SMTP confirmation links.

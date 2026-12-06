@@ -101,7 +101,10 @@ When logged in as an **Admin**, drag handles (`⣿`) appear next to every menu i
 ## 👥 7. Multi-User Access Control (RBAC)
 
 - Lightweight user store in `users.json` with PHP Bcrypt password encryption.
-- **Admin**: Full creation, editing, file uploading, drag-and-drop menu reordering, user management, and 1-click administrative email verification directly in the Users modal.
+- **Admin**: Full creation, editing, publishing, file uploading, drag-and-drop menu reordering, user management, settings, LLM/API keys, backups, subwikis, updates, and 1-click administrative email verification directly in the Users modal.
+- **Editor**: Combines Creator + Reviewer rights, plus adding/editing categories, moving chapters between any categories, managing navigation links, and using **Postbox**.
+- **Reviewer**: View `draft`, `review`, `published`, and `archived` pages, edit content, approve/publish/archive documents, view revisions and read-only Activity Log, and restore soft-deleted items from Trash.
+- **Creator**: Author new documents (starting in `draft`), edit/replace `draft`, `review`, and `published` documents, upload media, view revisions, and submit pages for `review`.
 - **Viewer**: Read-only documentation access.
 - **Dual Sign-in (Username or Email)**: Users and administrators can authenticate seamlessly using either their account username or their registered email address, with case-insensitive resolution and automatic 2FA TOTP handoff.
 
