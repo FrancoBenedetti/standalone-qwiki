@@ -12,4 +12,6 @@
 /api/admin_test*
 .htaccess
 tests/scratch/
+.worktrees/
+.superpowers/
 
