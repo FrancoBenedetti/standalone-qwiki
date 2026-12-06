@@ -219,6 +219,7 @@ $adminCheckBooks = [
                 'id' => 'admin-sub',
                 'title' => 'Admin Subfolder',
                 'type' => 'folder',
+                'folder' => 'pub/admin-sub',
                 'visibility' => 'admin_only',
                 'items' => [
                     ['title' => 'Inherited Secret', 'slug' => 'inherited-leaf', 'type' => 'markdown', 'file' => 'content/public-root/admin-sub/inherited.md', 'visibility' => 'public', 'shareKey' => 'sk-inh'],
@@ -230,6 +231,7 @@ $adminCheckBooks = [
         'id' => 'admin-root',
         'title' => 'Admin Root',
         'type' => 'folder',
+        'folder' => 'content/admin-root',
         'visibility' => 'admin_only',
         'items' => [
             ['title' => 'Root Child', 'slug' => 'root-child', 'type' => 'markdown', 'file' => 'content/admin-root/root-child.md', 'visibility' => 'public'],
@@ -248,6 +250,8 @@ assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'admin-sub') === true, 
 assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'inherited-leaf') === true, 'isNodeAdminOnly true for public leaf inside admin_only subfolder');
 assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'content/public-root/admin-sub/inherited.md') === true, 'isNodeAdminOnly true for file inside admin_only subfolder');
 assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'admin-root') === true, 'isNodeAdminOnly true for admin_only root book');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'content/admin-root') === true, 'isNodeAdminOnly true for admin_only root book folder');
+assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'pub/admin-sub') === true, 'isNodeAdminOnly true for admin_only subfolder folder');
 assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'root-child') === true, 'isNodeAdminOnly true for public doc inside admin_only root book');
 assertTest(Navigation::isNodeAdminOnly($adminCheckBooks, 'root-child-link') === true, 'isNodeAdminOnly true for link inside admin_only root book');
 assertTest(Navigation::findChapterByIdentifier($adminCheckBooks, './content/public-root//secret-leaf.md') !== null, 'findChapterByIdentifier matches normalized relative path');

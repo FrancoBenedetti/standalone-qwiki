@@ -1119,8 +1119,10 @@ class Navigation {
             $matchesSlug = isset($node['slug']) && (string)$node['slug'] === $trimmed;
             $matchesShareKey = !empty($node['shareKey']) && (string)$node['shareKey'] === $trimmed;
             $matchesFile = !empty($node['file']) && self::normalizeRelPath((string)$node['file']) === $normTarget;
+            $normFolder = !empty($node['folder']) ? self::normalizeRelPath((string)$node['folder']) : '';
+            $matchesFolder = $normFolder !== '' && ($normFolder === $normTarget || $normFolder === 'content/' . $normTarget);
 
-            if (($matchesId || $matchesSlug || $matchesShareKey || $matchesFile) && $isAdminOnly) {
+            if (($matchesId || $matchesSlug || $matchesShareKey || $matchesFile || $matchesFolder) && $isAdminOnly) {
                 return true;
             }
             if (!empty($node['items']) && is_array($node['items'])) {

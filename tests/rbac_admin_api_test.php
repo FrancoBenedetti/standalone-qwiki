@@ -590,7 +590,7 @@ $regBooks = [
         'items' => [
             ['title' => 'Public Doc', 'slug' => 'pub-doc', 'type' => 'markdown', 'file' => 'content/pub-cat/pub-doc.md', 'status' => 'published'],
             ['title' => 'Secret Admin Title', 'slug' => 'hidden-in-pub', 'type' => 'markdown', 'file' => 'content/pub-cat/hidden-in-pub.md', 'status' => 'published', 'visibility' => 'admin_only'],
-            ['title' => 'Protected Doc', 'slug' => 'protected-doc', 'type' => 'markdown', 'file' => 'content/pub-cat/protected-doc.md', 'status' => 'published', 'readOnly' => true],
+            ['title' => 'Protected Doc', 'slug' => 'protected-doc', 'type' => 'markdown', 'file' => 'content/pub-cat/protected-doc.md', 'status' => 'published', 'readOnly' => true, 'shareKey' => 'sk-prot-doc'],
             [
                 'id' => 'sub-cat',
                 'title' => 'Visible Sub',
@@ -764,6 +764,8 @@ $res = callAdminApi($regDir, 'editor', ['action' => 'set_chapter_status', 'slug'
 assertTest(empty($res['success']), 'editor set_chapter_status rejected on admin_only doc');
 $res = callAdminApi($regDir, 'editor', ['action' => 'set_chapter_status', 'file' => './content/pub-cat/admin-sub-folder/leaf.md', 'status' => 'draft']);
 assertTest(empty($res['success']), 'editor set_chapter_status rejected via ./ obfuscated file path in admin_only folder');
+$res = callAdminApi($regDir, 'editor', ['action' => 'set_chapter_status', 'shareKey' => 'sk-prot-doc', 'status' => 'draft']);
+assertTest(empty($res['success']), 'editor set_chapter_status rejected via shareKey on readOnly doc');
 
 // save_markdown
 $hiddenOrig = file_get_contents($regDir . '/content/pub-cat/hidden-in-pub.md');
@@ -796,6 +798,10 @@ $res = callAdminApi($regDir, 'editor', ['action' => 'add_book', 'title' => 'Sub 
 assertTest(empty($res['success']), 'editor add_book under admin_only book rejected');
 $res = callAdminApi($regDir, 'editor', ['action' => 'create_markdown', 'bookId' => 'admin-sub-folder', 'title' => 'Sneaky Note']);
 assertTest(empty($res['success']), 'editor create_markdown inside admin_only subfolder rejected');
+$res = callAdminApi($regDir, 'editor', ['action' => 'create_markdown', 'bookId' => 'pub-cat/admin-sub-folder', 'title' => 'Sneaky Note Via Folder']);
+assertTest(empty($res['success']), 'editor create_markdown inside admin_only subfolder rejected via folder path');
+$res = callAdminApi($regDir, 'editor', ['action' => 'edit_chapter', 'slug' => 'logged-doc', 'title' => 'Logged Doc', 'type' => 'markdown', 'targetBookId' => 'pub-cat/admin-sub-folder']);
+assertTest(empty($res['success']), 'editor edit_chapter rejected when moving doc into admin_only subfolder via folder path', json_encode($res));
 $res = callAdminApi($regDir, 'editor', ['action' => 'add_gdoc', 'bookId' => 'admin-book', 'title' => 'Sneaky GDoc', 'url' => 'https://docs.google.com/document/d/e/test/pub']);
 assertTest(empty($res['success']), 'editor add_gdoc inside admin_only book rejected');
 $res = callAdminApi($regDir, 'editor', ['action' => 'add_link', 'bookId' => 'admin-book', 'title' => 'Sneaky Link', 'url' => 'https://example.com']);

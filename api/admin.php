@@ -1336,9 +1336,17 @@ switch ($action) {
             }
         }
 
-        if (Config::isChapterProtected($identifier, $config['books'] ?? []) || Config::isChapterAncestorProtected($identifier, $config['books'] ?? [])) {
-            echo json_encode(['success' => false, 'error' => 'This document is protected and its status cannot be modified.']);
-            exit;
+        $protectedCheckIds = array_unique(array_filter([
+            $identifier,
+            $resolvedStatusId,
+            (string)($targetChapterForStatus['slug'] ?? ''),
+            (string)($targetChapterForStatus['file'] ?? ''),
+        ]));
+        foreach ($protectedCheckIds as $pid) {
+            if (Config::isChapterProtected($pid, $config['books'] ?? []) || Config::isChapterAncestorProtected($pid, $config['books'] ?? [])) {
+                echo json_encode(['success' => false, 'error' => 'This document is protected and its status cannot be modified.']);
+                exit;
+            }
         }
 
         $curUser = Auth::getCurrentUser();
