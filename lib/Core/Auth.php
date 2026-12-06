@@ -6,6 +6,67 @@ require_once __DIR__ . '/Mailer.php';
 require_once __DIR__ . '/AuditLogger.php';
 
 class Auth {
+    public const VALID_ROLES = ['viewer', 'creator', 'reviewer', 'editor', 'admin'];
+
+    private const ALL_CAPABILITIES = [
+        'isLoggedIn',
+        'isViewer',
+        'isAdmin',
+        'canViewDrafts',
+        'canViewArchived',
+        'canViewAdminOnlyNodes',
+        'canEditContent',
+        'canSubmitForReview',
+        'canPublish',
+        'canDeleteContent',
+        'canRestoreTrash',
+        'canManageStructure',
+        'canUsePostbox',
+        'canViewActivityLog',
+    ];
+
+    private const ROLE_CAPABILITIES = [
+        'public' => [],
+        'viewer' => [
+            'isLoggedIn',
+            'isViewer',
+        ],
+        'creator' => [
+            'isLoggedIn',
+            'isViewer',
+            'canViewDrafts',
+            'canEditContent',
+            'canSubmitForReview',
+        ],
+        'reviewer' => [
+            'isLoggedIn',
+            'isViewer',
+            'canViewDrafts',
+            'canViewArchived',
+            'canEditContent',
+            'canSubmitForReview',
+            'canPublish',
+            'canDeleteContent',
+            'canRestoreTrash',
+            'canViewActivityLog',
+        ],
+        'editor' => [
+            'isLoggedIn',
+            'isViewer',
+            'canViewDrafts',
+            'canViewArchived',
+            'canEditContent',
+            'canSubmitForReview',
+            'canPublish',
+            'canDeleteContent',
+            'canRestoreTrash',
+            'canViewActivityLog',
+            'canManageStructure',
+            'canUsePostbox',
+        ],
+        'admin' => self::ALL_CAPABILITIES,
+    ];
+
     public static function getInstanceIdentifier() {
         $baseDir = Config::getBaseDir();
         return realpath($baseDir) ?: $baseDir;
@@ -71,7 +132,7 @@ class Auth {
             return false;
         }
         $user = self::getCurrentUser();
-        return (!empty($user) && $user['role'] === 'admin') || !empty($_SESSION['qwiki_admin']);
+        return (!empty($user) && ($user['role'] ?? '') === 'admin') || !empty($_SESSION['qwiki_admin']);
     }
 
     public static function isViewer() {
@@ -85,6 +146,92 @@ class Auth {
 
     public static function isLoggedIn(): bool {
         return self::isViewer() || self::isAdmin();
+    }
+
+    /**
+     * Resolve the normalized role for the current session ('public' if unauthenticated).
+     */
+    public static function getUserRole(): string {
+        self::startSession();
+        $expectedInstance = self::getInstanceIdentifier();
+        if (!empty($_SESSION['qwiki_instance']) && $_SESSION['qwiki_instance'] !== $expectedInstance) {
+            return 'public';
+        }
+        $user = self::getCurrentUser();
+        if ((!empty($user) && ($user['role'] ?? '') === 'admin') || !empty($_SESSION['qwiki_admin'])) {
+            return 'admin';
+        }
+        if (empty($user)) {
+            return 'public';
+        }
+        $role = strtolower(trim((string)($user['role'] ?? '')));
+        return in_array($role, self::VALID_ROLES, true) ? $role : 'viewer';
+    }
+
+    /**
+     * Check whether the current session holds the named capability.
+     */
+    public static function hasCapability(string $cap): bool {
+        $role = self::getUserRole();
+        $granted = self::ROLE_CAPABILITIES[$role] ?? [];
+        return in_array($cap, $granted, true);
+    }
+
+    /**
+     * Return an associative map of all capability flags for the current session.
+     */
+    public static function getCapabilities(): array {
+        $role = self::getUserRole();
+        $granted = array_flip(self::ROLE_CAPABILITIES[$role] ?? []);
+        $caps = [];
+        foreach (self::ALL_CAPABILITIES as $cap) {
+            $caps[$cap] = isset($granted[$cap]);
+        }
+        return $caps;
+    }
+
+    public static function canViewDrafts(): bool {
+        return self::hasCapability('canViewDrafts');
+    }
+
+    public static function canViewArchived(): bool {
+        return self::hasCapability('canViewArchived');
+    }
+
+    public static function canViewAdminOnlyNodes(): bool {
+        return self::hasCapability('canViewAdminOnlyNodes');
+    }
+
+    public static function canEditContent(): bool {
+        return self::hasCapability('canEditContent');
+    }
+
+    public static function canSubmitForReview(): bool {
+        return self::hasCapability('canSubmitForReview');
+    }
+
+    public static function canPublish(): bool {
+        return self::hasCapability('canPublish');
+    }
+
+    public static function canDeleteContent(): bool {
+        return self::hasCapability('canDeleteContent');
+    }
+
+    public static function canRestoreTrash(): bool {
+        return self::hasCapability('canRestoreTrash');
+    }
+
+    public static function canManageStructure(): bool {
+        return self::hasCapability('canManageStructure');
+    }
+
+    public static function canUsePostbox(): bool {
+        return self::hasCapability('canUsePostbox');
+    }
+
+    public static function canViewActivityLog(): bool {
+        return self::hasCapability('canViewActivityLog');
     }
 
     public static function canView(array $config) {
@@ -844,7 +991,7 @@ class Auth {
             return ['success' => false, 'error' => 'Unauthorized'];
         }
         $username = trim($username);
-        $role = in_array($role, ['admin', 'viewer']) ? $role : 'viewer';
+        $role = in_array($role, self::VALID_ROLES, true) ? $role : 'viewer';
         $email = !empty($email) ? trim($email) : null;
 
         if (empty($username) || empty($password)) {
