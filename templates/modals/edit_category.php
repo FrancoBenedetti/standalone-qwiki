@@ -2,6 +2,7 @@
 use Qwiki\Core\ExtensionManager;
 
 $extManager = isset($extManager) ? $extManager : ExtensionManager::getInstance();
+$isAdmin = isset($isAdmin) ? (bool)$isAdmin : \Qwiki\Core\Auth::isAdmin();
 $commentsEnabled = $extManager->isExtensionEnabled('comments');
 $talkEnabled = $extManager->isExtensionEnabled('talk');
 ?>
@@ -54,6 +55,7 @@ $talkEnabled = $extManager->isExtensionEnabled('talk');
 </select>
 </div>
 
+<?php if ($isAdmin): ?>
 <div class="form-group" id="group-edit-book-readonly">
 <input type="hidden" name="readOnly" value="0">
 <label class="checkbox-label" style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; user-select: none;">
@@ -73,6 +75,7 @@ $talkEnabled = $extManager->isExtensionEnabled('talk');
 </span>
 </div>
 </div>
+<?php endif; ?>
 </div>
 
 <!-- Tab 3: Feeds & Features -->

@@ -309,7 +309,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
         data.users.forEach(u => {
           const isPrimaryAdmin = (u.username.toLowerCase() === 'admin');
-          const badgeClass = (u.role === 'admin') ? 'badge-md' : 'badge-pdf';
+          const roleBadgeMap = {
+            admin: 'badge-md',
+            editor: 'badge-link',
+            reviewer: 'badge-remote',
+            creator: 'badge-gdoc',
+            viewer: 'badge-pdf'
+          };
+          const badgeClass = roleBadgeMap[u.role] || 'badge-pdf';
           const emailDisplay = u.email ? `${escapeHtml(u.email)} ${u.emailVerified ? '<span style="color:#10b981; font-weight:bold;" title="Verified">✓</span>' : '<span style="color:#f59e0b; font-size:0.75rem;" title="Unverified">(unverified)</span> <button class="btn btn-outline btn-sm btn-admin-verify-email" data-username="' + escapeHtml(u.username) + '" data-email="' + escapeHtml(u.email) + '" style="padding:0.1rem 0.35rem; font-size:0.72rem; color:#10b981; border-color:rgba(16,185,129,0.4); margin-left:0.25rem;" title="Mark email as verified">✓ Verify</button>'}` : '<span style="color:var(--text-muted);">-</span>';
           const twoFactorDisplay = u.has2fa ? '<span class="doc-badge badge-md" style="font-size:0.75rem; padding:0.1rem 0.35rem;">🔒 Active</span>' : '<span style="color:var(--text-muted); font-size:0.8rem;">Off</span>';
           
@@ -1421,9 +1428,10 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
       const items = Array.isArray(data.items) ? data.items : [];
+      const canPurgeTrash = !!(window.QWIKI_CAPS && window.QWIKI_CAPS.isAdmin);
       statusEl.textContent = _t('js.trash_count', '{count} trashed item(s).', { count: items.length });
       if (emptyBtn) {
-        emptyBtn.style.display = items.length > 0 ? 'inline-block' : 'none';
+        emptyBtn.style.display = (canPurgeTrash && items.length > 0) ? 'inline-block' : 'none';
       }
       if (items.length === 0) {
         const emptyMsg = document.createElement('p');
@@ -1494,35 +1502,36 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         });
 
-        const purgeBtn = document.createElement('button');
-        purgeBtn.type = 'button';
-        purgeBtn.className = 'btn btn-outline btn-danger-text btn-sm';
-        purgeBtn.textContent = _t('js.delete_forever', 'Delete Forever');
-        purgeBtn.addEventListener('click', async () => {
-          if (!confirm(_t('js.trash_purge_confirm', 'Permanently delete "{name}" and its stored revision snapshots? This cannot be undone.', { name: item.title || item.trashId }))) {
-            return;
-          }
-          purgeBtn.disabled = true;
-          const fd = new FormData();
-          fd.append('action', 'trash_purge');
-          fd.append('trashId', item.trashId || '');
-          try {
-            const r = await fetch('api/admin.php', { method: 'POST', body: fd });
-            const d = await r.json();
-            if (d.success) {
-              loadTrashList();
-            } else {
-              alert(_t('js.delete_failed', 'Delete failed: {error}', { error: d.error || _t('js.unknown_error', 'Unknown error') }));
+        actionsCol.appendChild(restoreBtn);
+        if (canPurgeTrash) {
+          const purgeBtn = document.createElement('button');
+          purgeBtn.type = 'button';
+          purgeBtn.className = 'btn btn-outline btn-danger-text btn-sm';
+          purgeBtn.textContent = _t('js.delete_forever', 'Delete Forever');
+          purgeBtn.addEventListener('click', async () => {
+            if (!confirm(_t('js.trash_purge_confirm', 'Permanently delete "{name}" and its stored revision snapshots? This cannot be undone.', { name: item.title || item.trashId }))) {
+              return;
+            }
+            purgeBtn.disabled = true;
+            const fd = new FormData();
+            fd.append('action', 'trash_purge');
+            fd.append('trashId', item.trashId || '');
+            try {
+              const r = await fetch('api/admin.php', { method: 'POST', body: fd });
+              const d = await r.json();
+              if (d.success) {
+                loadTrashList();
+              } else {
+                alert(_t('js.delete_failed', 'Delete failed: {error}', { error: d.error || _t('js.unknown_error', 'Unknown error') }));
+                purgeBtn.disabled = false;
+              }
+            } catch (e) {
+              alert(_t('js.delete_req_failed', 'Delete request failed'));
               purgeBtn.disabled = false;
             }
-          } catch (e) {
-            alert(_t('js.delete_req_failed', 'Delete request failed'));
-            purgeBtn.disabled = false;
-          }
-        });
-
-        actionsCol.appendChild(restoreBtn);
-        actionsCol.appendChild(purgeBtn);
+          });
+          actionsCol.appendChild(purgeBtn);
+        }
         row.appendChild(metaCol);
         row.appendChild(actionsCol);
         listEl.appendChild(row);

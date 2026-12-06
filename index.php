@@ -75,6 +75,8 @@ Translator::init($extManager);
 $currentUser = Auth::getCurrentUser();
 $isAdmin = Auth::isAdmin();
 $isViewer = Auth::isViewer();
+$caps = Auth::getCapabilities();
+$userRole = Auth::getUserRole();
 $canViewDrafts = Auth::canViewDrafts();
 $canViewArchived = Auth::canViewArchived();
 $canManageStructure = Auth::canManageStructure();
@@ -912,16 +914,42 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                         <span class="doc-badge badge-md" style="margin: 0; padding: 0.1rem 0.3rem;"><?= htmlspecialchars($currentUser['username'] ?? __('common.user', 'User')) ?></span> ▾
                     </button>
                     <div class="dropdown-menu">
+                        <?php
+                            $roleLabels = [
+                                'admin'    => __('role.administrator', 'Administrator'),
+                                'editor'   => __('role.editor', 'Editor'),
+                                'reviewer' => __('role.reviewer', 'Reviewer'),
+                                'creator'  => __('role.creator', 'Creator'),
+                                'viewer'   => __('role.viewer', 'Viewer'),
+                            ];
+                            $roleBadges = [
+                                'admin'    => __('role.admin_badge', 'admin'),
+                                'editor'   => __('role.editor_badge', 'editor'),
+                                'reviewer' => __('role.reviewer_badge', 'reviewer'),
+                                'creator'  => __('role.creator_badge', 'creator'),
+                                'viewer'   => __('role.viewer_badge', 'viewer'),
+                            ];
+                            $roleLabel = $roleLabels[$userRole] ?? __('role.viewer', 'Viewer');
+                            $roleBadge = $roleBadges[$userRole] ?? __('role.viewer_badge', 'viewer');
+                        ?>
                         <div class="dropdown-user-header">
                             <div class="dropdown-user-info">
                                 <span class="dropdown-user-name"><?= htmlspecialchars($currentUser['username'] ?? __('common.user', 'User')) ?></span>
-                                <span class="dropdown-user-role"><?= $isAdmin ? htmlspecialchars(__('role.administrator', 'Administrator')) : htmlspecialchars(__('role.viewer', 'Viewer')) ?></span>
+                                <span class="dropdown-user-role"><?= htmlspecialchars($roleLabel) ?></span>
                             </div>
-                            <span class="doc-badge badge-md" style="margin: 0; padding: 0.1rem 0.4rem;"><?= $isAdmin ? htmlspecialchars(__('role.admin_badge', 'admin')) : htmlspecialchars(__('role.viewer_badge', 'viewer')) ?></span>
+                            <span class="doc-badge badge-md" style="margin: 0; padding: 0.1rem 0.4rem;"><?= htmlspecialchars($roleBadge) ?></span>
                         </div>
                         <div class="dropdown-header"><?= htmlspecialchars(__('menu.tools_utilities', 'Tools & Utilities')) ?></div>
                         <?php $extManager->renderHeaderUtilityButtons($isAdmin); ?>
                         <div class="dropdown-divider"></div>
+                        <?php if (!empty($caps['canRestoreTrash'])): ?>
+                            <div class="dropdown-header"><?= htmlspecialchars(__('menu.content_management', 'Content Management')) ?></div>
+                            <button class="dropdown-item" id="btn-trash-bin">
+                                <span class="dropdown-item-icon">🗑️</span>
+                                <span class="dropdown-item-text"><?= htmlspecialchars(__('menu.trash_bin', 'Trash Bin')) ?></span>
+                            </button>
+                            <div class="dropdown-divider"></div>
+                        <?php endif; ?>
                         <?php if ($isAdmin): ?>
                             <div class="dropdown-header"><?= htmlspecialchars(__('menu.administration', 'Administration')) ?></div>
                             <button class="dropdown-item" id="btn-settings" data-theme="<?= htmlspecialchars($config['theme'] ?? 'theme-default.css') ?>">
@@ -935,10 +963,6 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                             <button class="dropdown-item" id="btn-llm-keys">
                                 <span class="dropdown-item-icon">🤖</span>
                                 <span class="dropdown-item-text"><?= htmlspecialchars(__('menu.llm_access', 'LLM & API Access')) ?></span>
-                            </button>
-                            <button class="dropdown-item" id="btn-trash-bin">
-                                <span class="dropdown-item-icon">🗑️</span>
-                                <span class="dropdown-item-text"><?= htmlspecialchars(__('menu.trash_bin', 'Trash Bin')) ?></span>
                             </button>
                             <?php if (!$isSubwiki): ?>
                                 <button class="dropdown-item" id="btn-subwikis">
@@ -1056,16 +1080,20 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                 </a>
             </div>
             <?php endif; ?>
-            <?php if ($isAdmin): ?>
+            <?php if (!empty($caps['canEditContent']) || !empty($caps['canManageStructure'])): ?>
             <div class="sidebar-actions">
+                <?php if (!empty($caps['canEditContent'])): ?>
                 <button type="button" class="btn-sidebar-add-doc" id="btn-add-chapter" title="<?= htmlspecialchars(__('sidebar.new_doc_title', 'Create New Document')) ?>">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                     <span><?= htmlspecialchars(__('sidebar.new_doc', 'New Document')) ?></span>
                 </button>
+                <?php endif; ?>
+                <?php if (!empty($caps['canManageStructure'])): ?>
                 <button type="button" class="btn-sidebar-add-cat" id="btn-add-book" title="<?= htmlspecialchars(__('sidebar.new_cat_title', 'Add New Category')) ?>">
                     <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path><line x1="12" y1="6" x2="12" y2="12"></line><line x1="9" y1="9" x2="15" y2="9"></line></svg>
                     <span style="font-size: 0.75rem; font-weight: 600;"><?= htmlspecialchars(__('sidebar.new_cat_short', '+ Cat')) ?></span>
                 </button>
+                <?php endif; ?>
             </div>
             <?php endif; ?>
             <nav class="sidebar-nav">
@@ -1239,7 +1267,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                                 </span>
                             <?php endif; ?>
 
-                            <?php if ($isAdmin): ?>
+                            <?php if (!empty($caps['canEditContent'])): ?>
                                 <?php if (!$isPageReadOnly && ($activeChapter['type'] ?? 'markdown') === 'markdown'): ?>
                                     <button class="btn btn-primary btn-sm" id="btn-edit-markdown" title="<?= htmlspecialchars(__('doc.edit_content', 'Edit Content')) ?>">
                                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
@@ -1283,12 +1311,14 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><path d="M3 3v5h5"></path><path d="M12 7v5l4 2"></path></svg>
                                     </button>
                                 <?php endif; ?>
-                                <?php $extManager->renderChapterHeaderUtilityButtons($isAdmin); ?>
-                                <?php if (!$isPageReadOnly): ?>
-                                    <button class="btn btn-outline btn-sm btn-danger-text" id="btn-delete-chapter" title="<?= htmlspecialchars(__('doc.delete_document', 'Delete Document')) ?>" data-book="<?= htmlspecialchars($activeBook['id'] ?? '') ?>" data-slug="<?= htmlspecialchars($activeChapter['slug']) ?>">
-                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
-                                    </button>
-                                <?php endif; ?>
+                            <?php endif; ?>
+                            <?php $extManager->renderChapterHeaderUtilityButtons($isAdmin); ?>
+                            <?php if (!empty($caps['canDeleteContent']) && !$isPageReadOnly): ?>
+                                <button class="btn btn-outline btn-sm btn-danger-text" id="btn-delete-chapter" title="<?= htmlspecialchars(__('doc.delete_document', 'Delete Document')) ?>" data-book="<?= htmlspecialchars($activeBook['id'] ?? '') ?>" data-slug="<?= htmlspecialchars($activeChapter['slug']) ?>">
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
+                                </button>
+                            <?php endif; ?>
+                            <?php if (!empty($caps['canUsePostbox'])): ?>
                                 <button class="btn btn-outline btn-sm" id="btn-send-to-postbox" title="<?= htmlspecialchars(__('doc.send_to_postbox', 'Send to Postbox...')) ?>" data-book="<?= htmlspecialchars($activeBook['id'] ?? '') ?>" data-slug="<?= htmlspecialchars($activeChapter['slug']) ?>">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
                                 </button>
@@ -1300,7 +1330,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                                 </svg>
                             </button>
                         </div>
-                        <?php if ($isAdmin && !$isPageReadOnly && ($activeChapter['type'] ?? 'markdown') === 'markdown'): ?>
+                        <?php if (!empty($caps['canEditContent']) && !$isPageReadOnly && ($activeChapter['type'] ?? 'markdown') === 'markdown'): ?>
                         <div id="edit-actions" style="display: none; gap: 0.75rem; align-items: center;">
                             <button type="button" class="btn btn-outline btn-sm" id="btn-editor-fullscreen" title="<?= htmlspecialchars(__('editor.fullscreen', 'Toggle Fullscreen (F11)')) ?>" aria-pressed="false">
                                 <svg class="icon-expand" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-right: 4px; vertical-align: text-bottom;"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>
@@ -1320,7 +1350,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                 </div>
                 <?php endif; ?>
 
-                <?php if ($isAdmin && !$isShareMode && !$isPageReadOnly && ($activeChapter['type'] ?? 'markdown') === 'markdown'): ?>
+                <?php if (!empty($caps['canEditContent']) && !$isShareMode && !$isPageReadOnly && ($activeChapter['type'] ?? 'markdown') === 'markdown'): ?>
                     <textarea id="raw-markdown-data" style="display: none;"><?= htmlspecialchars($rawMarkdownContent) ?></textarea>
                     <div id="inline-editor-container" translate="no" lang="<?= htmlspecialchars($activeLang) ?>" style="display: none; margin-top: 1rem; width: 100%;"></div>
                 <?php endif; ?>
@@ -1453,10 +1483,25 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
         <?php if ($isAdmin): ?>
             <?php require $templatesDir . '/modals/users.php'; ?>
             <?php require $templatesDir . '/modals/llm_keys.php'; ?>
+            <?php require $templatesDir . '/modals/settings.php'; ?>
+            <?php if (!$isSubwiki): ?>
+                <?php require $templatesDir . '/modals/subwikis.php'; ?>
+            <?php endif; ?>
+            <?php require $templatesDir . '/modals/theme_editor.php'; ?>
+            <?php require $templatesDir . '/modals/update_available.php'; ?>
+        <?php endif; ?>
+
+        <?php if (!empty($caps['canManageStructure'])): ?>
             <?php require $templatesDir . '/modals/create_category.php'; ?>
             <?php require $templatesDir . '/modals/edit_category.php'; ?>
             <?php require $templatesDir . '/modals/delete_category_confirm.php'; ?>
+        <?php endif; ?>
+
+        <?php if (!empty($caps['canRestoreTrash'])): ?>
             <?php require $templatesDir . '/modals/trash.php'; ?>
+        <?php endif; ?>
+
+        <?php if (!empty($caps['canEditContent'])): ?>
             <?php require $templatesDir . '/modals/edit_link.php'; ?>
             <?php require $templatesDir . '/modals/create_chapter.php'; ?>
             <?php if ($activeChapter): ?>
@@ -1464,22 +1509,13 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                 <?php require $templatesDir . '/modals/replace_document.php'; ?>
             <?php endif; ?>
             <?php require $templatesDir . '/modals/upload_conflict.php'; ?>
-            <?php require $templatesDir . '/modals/settings.php'; ?>
-            <?php if (!$isSubwiki): ?>
-                <?php require $templatesDir . '/modals/subwikis.php'; ?>
+            <?php if ($currentUser && !Governance::hasAcceptedTerms($currentUser, $config)): ?>
+                <?php require $templatesDir . '/modals/editor_terms.php'; ?>
             <?php endif; ?>
         <?php endif; ?>
 
         <?php if ($isAdmin || $isViewer): ?>
             <?php require $templatesDir . '/modals/user_profile.php'; ?>
-        <?php endif; ?>
-
-        <?php if ($isAdmin): ?>
-            <?php require $templatesDir . '/modals/theme_editor.php'; ?>
-            <?php require $templatesDir . '/modals/update_available.php'; ?>
-            <?php if ($currentUser && !Governance::hasAcceptedTerms($currentUser, $config)): ?>
-                <?php require $templatesDir . '/modals/editor_terms.php'; ?>
-            <?php endif; ?>
         <?php endif; ?>
         <!-- Utility Modals Injected by Extensions -->
         <?php $extManager->renderUtilityModals($isAdmin); ?>
@@ -1512,6 +1548,8 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
     <script src="<?= htmlspecialchars($assetsUrl) ?>/js/soft-lock.js?v=<?= @filemtime(__DIR__ . '/assets/js/soft-lock.js') ?: time() ?>"></script>
     <script src="<?= htmlspecialchars($assetsUrl) ?>/js/qrcode.min.js?v=<?= @filemtime(__DIR__ . '/assets/js/qrcode.min.js') ?: time() ?>"></script>
     <script>
+        window.QWIKI_CAPS = <?= json_encode($caps, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
+        window.QWIKI_ROLE = <?= json_encode($userRole, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?>;
         window.QWIKI_I18N_CONFIG = <?= json_encode([
             'enabled' => $i18nEnabled,
             'lang' => $activeLang,

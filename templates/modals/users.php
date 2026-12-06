@@ -25,6 +25,9 @@
                     <label class="form-label"><?= htmlspecialchars(__('users.role', 'Role')) ?></label>
                     <select name="role" class="form-control" required>
                         <option value="viewer"><?= htmlspecialchars(__('users.role_viewer', 'Viewer (Read-only)')) ?></option>
+                        <option value="creator"><?= htmlspecialchars(__('users.role_creator', 'Creator (Author Drafts)')) ?></option>
+                        <option value="reviewer"><?= htmlspecialchars(__('users.role_reviewer', 'Reviewer (Approve & Publish)')) ?></option>
+                        <option value="editor"><?= htmlspecialchars(__('users.role_editor', 'Editor (Manage Structure)')) ?></option>
                         <option value="admin"><?= htmlspecialchars(__('users.role_admin', 'Admin (Full Access)')) ?></option>
                     </select>
                 </div>

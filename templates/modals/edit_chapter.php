@@ -2,6 +2,8 @@
 use Qwiki\Core\ExtensionManager;
 
 $extManager = isset($extManager) ? $extManager : ExtensionManager::getInstance();
+$caps = isset($caps) && is_array($caps) ? $caps : \Qwiki\Core\Auth::getCapabilities();
+$isAdmin = isset($isAdmin) ? (bool)$isAdmin : \Qwiki\Core\Auth::isAdmin();
 $commentsEnabled = $extManager->isExtensionEnabled('comments');
 $talkEnabled = $extManager->isExtensionEnabled('talk');
 $hasCollab = $commentsEnabled || $talkEnabled;
@@ -47,13 +49,16 @@ if (!in_array($activeType, ['markdown', 'gdoc', 'pdf'], true) && !isset($enabled
 
 <div class="form-group">
 <label class="form-label" for="edit-chapter-category"><?= htmlspecialchars(__('chapter.category_folder', 'Category / Folder')) ?></label>
-<select name="targetBookId" id="edit-chapter-category" class="form-control">
+<select name="targetBookId" id="edit-chapter-category" class="form-control"<?= empty($caps['canManageStructure']) ? ' disabled' : '' ?>>
 <?php foreach ($categoryHierarchy as $cat): ?>
 <option value="<?= htmlspecialchars($cat['id']) ?>" <?= ($currentCategoryId === $cat['id']) ? 'selected' : '' ?>>
 <?= str_repeat('&nbsp;&nbsp;', $cat['depth']) ?><?= $cat['depth'] > 0 ? '↳ ' : '' ?><?= htmlspecialchars($cat['path']) ?>
 </option>
 <?php endforeach; ?>
 </select>
+<?php if (empty($caps['canManageStructure'])): ?>
+<input type="hidden" name="targetBookId" value="<?= htmlspecialchars($currentCategoryId) ?>">
+<?php endif; ?>
 </div>
 
 <div class="form-group">
@@ -100,10 +105,14 @@ if (!in_array($activeType, ['markdown', 'gdoc', 'pdf'], true) && !isset($enabled
 <label class="form-label" for="edit-chapter-status"><?= htmlspecialchars(__('chapter.lifecycle_status', 'Lifecycle Status')) ?></label>
 <?php $curStatus = strtolower($activeChapter['status'] ?? 'published'); ?>
 <select name="status" id="edit-chapter-status" class="form-control">
+<?php if (!empty($caps['canPublish'])): ?>
 <option value="published" <?= ($curStatus === 'published') ? 'selected' : '' ?>><?= htmlspecialchars(__('status.published_desc', 'Published (Visible to readers)')) ?></option>
+<?php endif; ?>
 <option value="review" <?= ($curStatus === 'review') ? 'selected' : '' ?>><?= htmlspecialchars(__('status.review_desc', 'In Review (Pending approval)')) ?></option>
 <option value="draft" <?= ($curStatus === 'draft') ? 'selected' : '' ?>><?= htmlspecialchars(__('status.draft_desc', 'Draft (Hidden from non-admins)')) ?></option>
+<?php if (!empty($caps['canPublish'])): ?>
 <option value="archived" <?= ($curStatus === 'archived') ? 'selected' : '' ?>><?= htmlspecialchars(__('status.archived_desc', 'Archived (Hidden from non-admins)')) ?></option>
+<?php endif; ?>
 </select>
 <?php if (!empty($activeChapter['statusUpdatedAt'])): ?>
 <small style="color: var(--text-muted); font-size: 0.78rem; margin-top: 0.25rem; display: block;">
@@ -163,6 +172,7 @@ if (!in_array($activeType, ['markdown', 'gdoc', 'pdf'], true) && !isset($enabled
 <input type="hidden" name="regenerateShareKey" id="edit-chapter-regenerate-key" value="0">
 </div>
 
+<?php if ($isAdmin): ?>
 <div class="form-group" id="group-edit-chapter-readonly" style="margin-top: 0.75rem; padding-top: 0.75rem; border-top: 1px solid var(--border-color);">
 <input type="hidden" name="readOnly" value="0">
 <label class="checkbox-label" style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; user-select: none;">
@@ -171,6 +181,7 @@ if (!in_array($activeType, ['markdown', 'gdoc', 'pdf'], true) && !isset($enabled
 </label>
 <small id="edit-chapter-readonly-help" style="color: var(--text-muted); font-size: 0.8rem; margin-top: 0.25rem; display: block;"><?= htmlspecialchars(__('chapter.lock_doc_help', 'Protected documents cannot be edited or deleted.')) ?></small>
 </div>
+<?php endif; ?>
 </div>
 
 <!-- Tab 4: Collaboration (Only if enabled) -->
