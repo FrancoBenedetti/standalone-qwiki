@@ -257,6 +257,36 @@ $res = callAdminApi($tempDir, 'creator', [
 ]);
 assertTest(empty($res['success']), 'creator edit_chapter(status=archived) rejected');
 
+$res = callAdminApi($tempDir, 'creator', [
+    'action' => 'set_chapter_status',
+    'slug' => 'pub-doc',
+    'status' => 'draft',
+]);
+assertTest(empty($res['success']), 'creator set_chapter_status(published->draft) unpublishing rejected');
+
+$res = callAdminApi($tempDir, 'creator', [
+    'action' => 'set_chapter_status',
+    'slug' => 'pub-doc',
+    'status' => 'review',
+]);
+assertTest(empty($res['success']), 'creator set_chapter_status(published->review) unpublishing rejected');
+
+$res = callAdminApi($tempDir, 'creator', [
+    'action' => 'edit_chapter',
+    'slug' => 'pub-doc',
+    'title' => 'Published Doc',
+    'status' => 'draft',
+]);
+assertTest(empty($res['success']), 'creator edit_chapter(published->draft) unpublishing rejected');
+
+$res = callAdminApi($tempDir, 'creator', [
+    'action' => 'edit_chapter',
+    'slug' => 'pub-doc',
+    'title' => 'Published Doc Meta Edit',
+    'status' => 'published',
+]);
+assertTest(!empty($res['success']), 'creator edit_chapter on published doc with unchanged status=published succeeds', json_encode($res));
+
 $res = callAdminApi($tempDir, 'reviewer', [
     'action' => 'set_chapter_status',
     'slug' => 'draft-doc',
@@ -283,6 +313,46 @@ $res = callAdminApi($tempDir, 'creator', [
     'content' => "# Archived Doc\nHacked.\n",
 ]);
 assertTest(empty($res['success']), 'creator save_markdown on archived doc rejected');
+
+$archBefore = file_get_contents($tempDir . '/content/cat-a/arch-doc.md');
+$res = callAdminApi($tempDir, 'creator', [
+    'action' => 'save_markdown',
+    'slug' => 'pub-doc',
+    'file' => 'content/cat-a/arch-doc.md',
+    'content' => "# Archived Doc\nSlug-File Mismatch Bypass.\n",
+]);
+assertTest(empty($res['success']), 'creator save_markdown with slug=pub-doc and file=arch-doc.md rejected');
+assertTest(file_get_contents($tempDir . '/content/cat-a/arch-doc.md') === $archBefore, 'arch-doc.md was not overwritten via slug/file mismatch');
+
+// Lock acquire, heartbeat, release on archived doc
+$res = callAdminApi($tempDir, 'editor', [
+    'action' => 'lock_acquire',
+    'file' => 'content/cat-a/arch-doc.md',
+    'tab_id' => 'tab-editor-1',
+]);
+assertTest(!empty($res['success']), 'editor lock_acquire on archived doc succeeds', json_encode($res));
+
+$res = callAdminApi($tempDir, 'creator', [
+    'action' => 'lock_heartbeat',
+    'file' => 'content/cat-a/arch-doc.md',
+    'tab_id' => 'tab-editor-1',
+]);
+assertTest(empty($res['success']), 'creator lock_heartbeat on archived doc rejected');
+
+$res = callAdminApi($tempDir, 'creator', [
+    'action' => 'lock_release',
+    'file' => 'content/cat-a/arch-doc.md',
+    'tab_id' => 'tab-creator-1',
+    'force' => '1',
+]);
+assertTest(empty($res['success']), 'creator lock_release(force=1) on archived doc rejected');
+
+$lockStatusRes = callAdminApi($tempDir, 'editor', [
+    'action' => 'lock_status',
+    'file' => 'content/cat-a/arch-doc.md',
+    'tab_id' => 'tab-other',
+]);
+assertTest(!empty($lockStatusRes['status']['locked']), 'editor lock on archived doc remains intact after creator force-release attempt');
 
 $res = callAdminApi($tempDir, 'creator', [
     'action' => 'edit_chapter',

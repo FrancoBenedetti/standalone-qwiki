@@ -973,14 +973,14 @@ switch ($action) {
         }
         if (isset($_POST['status'])) {
             $statusInputCheck = strtolower(trim($_POST['status']));
-            $prevStatusCheck = $existingChapter['status'] ?? Navigation::DEFAULT_STATUS;
+            $prevStatusCheck = strtolower(trim((string)($existingChapter['status'] ?? Navigation::DEFAULT_STATUS)));
             if (
                 $statusInputCheck !== $prevStatusCheck &&
                 in_array($statusInputCheck, Navigation::VALID_STATUSES, true) &&
                 !Auth::canPublish() &&
-                !in_array($statusInputCheck, ['draft', 'review'], true)
+                (!in_array($statusInputCheck, ['draft', 'review'], true) || !in_array($prevStatusCheck, ['draft', 'review'], true))
             ) {
-                echo json_encode(['success' => false, 'error' => 'Unauthorized: only reviewers, editors, or administrators can publish or archive documents']);
+                echo json_encode(['success' => false, 'error' => 'Unauthorized: only reviewers, editors, or administrators can publish, unpublish, or archive documents']);
                 exit;
             }
         }
@@ -1258,15 +1258,24 @@ switch ($action) {
             exit;
         }
 
-        if (!Auth::canPublish() && !in_array($status, ['draft', 'review'], true)) {
-            echo json_encode(['success' => false, 'error' => 'Unauthorized: only reviewers, editors, or administrators can publish or archive documents']);
-            exit;
-        }
-
         $targetChapterForStatus = find_chapter_by_identifier($config['books'] ?? [], $identifier);
         if (is_chapter_archived_for_user($targetChapterForStatus)) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
+        }
+
+        if (!Auth::canPublish()) {
+            if (!in_array($status, ['draft', 'review'], true)) {
+                echo json_encode(['success' => false, 'error' => 'Unauthorized: only reviewers, editors, or administrators can publish or archive documents']);
+                exit;
+            }
+            if ($targetChapterForStatus) {
+                $prevStatusForCheck = strtolower(trim((string)($targetChapterForStatus['status'] ?? Navigation::DEFAULT_STATUS)));
+                if ($status !== $prevStatusForCheck && !in_array($prevStatusForCheck, ['draft', 'review'], true)) {
+                    echo json_encode(['success' => false, 'error' => 'Unauthorized: only reviewers, editors, or administrators can publish, unpublish, or archive documents']);
+                    exit;
+                }
+            }
         }
 
         if (Config::isChapterProtected($identifier, $config['books'] ?? []) || Config::isChapterAncestorProtected($identifier, $config['books'] ?? [])) {
@@ -1455,12 +1464,17 @@ switch ($action) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
+        $file = $_POST['file'] ?? '';
+        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $file);
+        if (is_chapter_archived_for_user($lockChapter)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $user = Auth::getCurrentUser();
         $username = $user['username'] ?? 'admin';
         // Immediately release session lock to prevent blocking concurrent browsing requests
         session_write_close();
 
-        $file = $_POST['file'] ?? '';
         $tabId = $_POST['tab_id'] ?? '';
         $res = LockManager::renewLock($file, $tabId, $username);
         echo json_encode($res);
@@ -1472,6 +1486,11 @@ switch ($action) {
             exit;
         }
         $file = $_POST['file'] ?? '';
+        $lockChapter = find_chapter_by_identifier($config['books'] ?? [], $file);
+        if (is_chapter_archived_for_user($lockChapter)) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
         $tabId = $_POST['tab_id'] ?? '';
         $user = Auth::getCurrentUser();
         $username = $user['username'] ?? 'admin';
@@ -1487,13 +1506,17 @@ switch ($action) {
         }
         $relFile = $_POST['file'] ?? '';
         $slug = $_POST['slug'] ?? '';
-        $ch = !empty($slug)
-            ? Navigation::findChapterBySlug($config['books'] ?? [], $slug)
-            : (!empty($relFile) ? find_chapter_by_identifier($config['books'] ?? [], $relFile) : null);
-        if (is_chapter_archived_for_user($ch)) {
+        $chBySlug = !empty($slug) ? Navigation::findChapterBySlug($config['books'] ?? [], $slug) : null;
+        $chByFile = !empty($relFile) ? find_chapter_by_identifier($config['books'] ?? [], $relFile) : null;
+        if ($chBySlug && $chByFile && ($chBySlug['slug'] ?? '') !== ($chByFile['slug'] ?? '')) {
+            echo json_encode(['success' => false, 'error' => 'Document slug and file mismatch']);
+            exit;
+        }
+        if (is_chapter_archived_for_user($chBySlug) || is_chapter_archived_for_user($chByFile)) {
             echo json_encode(['success' => false, 'error' => 'Unauthorized']);
             exit;
         }
+        $ch = $chByFile ?: $chBySlug;
         if ($ch && ($ch['type'] ?? '') === 'remote') {
             echo json_encode(['success' => false, 'error' => 'Remote documents cannot be edited locally (Single Source of Truth).']);
             exit;
