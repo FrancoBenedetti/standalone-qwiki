@@ -359,6 +359,33 @@ $clearSubs = callPublishApi($tempDir, [
 ], ['HTTP_X_API_KEY' => $apiKey]);
 assertTest(!empty($clearSubs['json']['success']) && filesize($subFileAbs) === 0, 'clear_form_submissions empties submissions file');
 
+echo "\n--- 7. WAF-Safe content_base64 Document Publishing ---\n";
+$b64Raw = "# Clarifications\n\n- `POST /profiles/login` with `username` / `password`\n- `POST /devices/provision`\n";
+$b64Res = callPublishApi($tempDir, [
+    'bookId' => 'guides',
+    'title' => 'Base64 Clarifications',
+    'slug' => 'base64-clarifications',
+    'type' => 'markdown',
+    'status' => 'published',
+    'content_base64' => base64_encode($b64Raw),
+], ['HTTP_X_API_KEY' => $apiKey]);
+assertTest(!empty($b64Res['json']['success']), 'Publishes markdown document via content_base64');
+
+$b64Pull = callPublishApi($tempDir, [
+    'action' => 'get_doc',
+    'slug' => 'base64-clarifications',
+], ['HTTP_X_API_KEY' => $apiKey]);
+assertTest(($b64Pull['json']['document']['content'] ?? '') === $b64Raw, 'get_doc returns exact decoded content from content_base64');
+
+$b64Bad = callPublishApi($tempDir, [
+    'bookId' => 'guides',
+    'title' => 'Bad Base64',
+    'slug' => 'bad-base64',
+    'type' => 'markdown',
+    'content_base64' => '!!!not-valid-base64!!!',
+], ['HTTP_X_API_KEY' => $apiKey]);
+assertTest(empty($b64Bad['json']['success']) && strpos($b64Bad['json']['error'] ?? '', 'content_base64') !== false, 'Rejects invalid content_base64 encoding');
+
 // Cleanup tempDir
 $it = new RecursiveDirectoryIterator($tempDir, RecursiveDirectoryIterator::SKIP_DOTS);
 $files = new RecursiveIteratorIterator($it, RecursiveIteratorIterator::CHILD_FIRST);

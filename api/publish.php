@@ -1348,6 +1348,15 @@ if ($action === 'clear_form_submissions' || $action === 'ext_form_clear_submissi
 $bookId = trim($_POST['bookId'] ?? '');
 $title = trim($_POST['title'] ?? '');
 $content = $_POST['content'] ?? '';
+if ($content === '' && isset($_POST['content_base64'])) {
+    $decoded = base64_decode((string)$_POST['content_base64'], true);
+    if ($decoded === false) {
+        http_response_code(400);
+        echo json_encode(['success' => false, 'error' => 'Invalid content_base64 encoding']);
+        exit;
+    }
+    $content = $decoded;
+}
 $type = strtolower(trim($_POST['type'] ?? 'markdown'));
 if (!in_array($type, ['markdown', 'html', 'form'], true)) {
     $type = 'markdown';
