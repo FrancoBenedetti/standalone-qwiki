@@ -1,6 +1,6 @@
 <!-- LLM & API Keys Management Modal -->
 <div class="modal-overlay" id="llm-keys-modal">
-    <div class="modal-card" style="max-width: 880px;">
+    <div class="modal-card" style="max-width: 960px;">
         <div class="modal-header">
             <h3>🤖 <?= htmlspecialchars(__('llm.modal_title', 'Controlled LLM & AI Agent Access')) ?></h3>
             <button class="modal-close" data-close="llm-keys-modal">&times;</button>
@@ -55,6 +55,9 @@
                         <label style="display: flex; align-items: center; gap: 0.25rem; cursor: pointer;">
                             <input type="checkbox" name="allowedTypes[]" value="gdoc"> Google Docs
                         </label>
+                        <label style="display: flex; align-items: center; gap: 0.25rem; cursor: pointer;">
+                            <input type="checkbox" name="allowedTypes[]" value="form"> <?= htmlspecialchars(__('llm.type_form', 'Forms (.form.json)')) ?>
+                        </label>
                     </div>
                 </div>
                 <div>
@@ -62,6 +65,25 @@
                     <input type="datetime-local" name="expiresAt" class="form-control">
                     <small style="color: var(--text-muted); font-size: 0.75rem; display: block; margin-top: 0.25rem;"><?= htmlspecialchars(__('llm.expiration_help', 'Leave empty for a non-expiring key.')) ?></small>
                 </div>
+            </div>
+
+            <div style="margin-bottom: 1rem;">
+                <label class="form-label"><?= htmlspecialchars(__('llm.access_permissions', 'Access Permissions')) ?></label>
+                <div style="display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 0.25rem; font-size: 0.85rem;">
+                    <label style="display: flex; align-items: center; gap: 0.3rem; opacity: 0.8; cursor: not-allowed;" title="<?= htmlspecialchars(__('llm.perm_read_always_help', 'Read access is always enabled for active keys.')) ?>">
+                        <input type="checkbox" checked disabled> <?= htmlspecialchars(__('llm.perm_read', 'Read')) ?>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 0.3rem; cursor: pointer;">
+                        <input type="checkbox" name="permissions[]" value="create"> <?= htmlspecialchars(__('llm.perm_create', 'Add Pages')) ?>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 0.3rem; cursor: pointer;">
+                        <input type="checkbox" name="permissions[]" value="update"> <?= htmlspecialchars(__('llm.perm_update', 'Update Pages')) ?>
+                    </label>
+                    <label style="display: flex; align-items: center; gap: 0.3rem; cursor: pointer;">
+                        <input type="checkbox" name="permissions[]" value="delete"> <?= htmlspecialchars(__('llm.perm_delete', 'Delete Pages')) ?>
+                    </label>
+                </div>
+                <small style="color: var(--text-muted); font-size: 0.75rem; display: block; margin-top: 0.25rem;"><?= htmlspecialchars(__('llm.access_permissions_help', 'Read-only by default. Enable write permissions only for trusted external applications that should add, edit, or delete pages within this key\'s authorized branch and document types.')) ?></small>
             </div>
 
             <button type="submit" class="btn btn-primary btn-sm"><?= htmlspecialchars(__('llm.generate_btn', '+ Generate API Key')) ?></button>
@@ -81,6 +103,7 @@
                 <div><?= __('llm.ep_doc_html', '<strong>2. Document Access Mode:</strong> <code>{base_url}api/llm.php?mode=doc&amp;slug=&lt;document-slug&gt;</code> (Supports optional <code>format=raw</code>).', ['base_url' => htmlspecialchars(\Qwiki\Core\Config::getBaseUrl())]) ?></div>
                 <div><?= __('llm.ep_search_html', '<strong>3. Search Mode:</strong> <code>{base_url}api/llm.php?mode=search&amp;q=&lt;query&gt;</code>', ['base_url' => htmlspecialchars(\Qwiki\Core\Config::getBaseUrl())]) ?></div>
                 <div><?= __('llm.ep_schema_html', '<strong>4. OpenAPI Tool Schema:</strong> <code>{base_url}api/llm.php?mode=schema</code> (1-click import into ChatGPT Custom Actions or Claude Projects).', ['base_url' => htmlspecialchars(\Qwiki\Core\Config::getBaseUrl())]) ?></div>
+                <div><?= __('llm.ep_publish_html', '<strong>5. Headless Publishing API:</strong> <code>{base_url}api/publish.php</code> (Requires <code>Add Pages</code>, <code>Update Pages</code>, or <code>Delete Pages</code> permission on the key).', ['base_url' => htmlspecialchars(\Qwiki\Core\Config::getBaseUrl())]) ?></div>
             </div>
         </details>
     </div>

@@ -572,6 +572,7 @@ document.addEventListener('DOMContentLoaded', () => {
         html += '<th style="padding:0.6rem 0.5rem;">Name / Purpose</th>';
         html += '<th style="padding:0.6rem 0.5rem;">Scope</th>';
         html += '<th style="padding:0.6rem 0.5rem;">Types</th>';
+        html += `<th style="padding:0.6rem 0.5rem;">${escapeHtml(_t('llm.col_permissions', 'Permissions'))}</th>`;
         html += '<th style="padding:0.6rem 0.5rem;">Expiration</th>';
         html += '<th style="padding:0.6rem 0.5rem;">Last Used</th>';
         html += '<th style="padding:0.6rem 0.5rem;">Status</th>';
@@ -581,6 +582,30 @@ document.addEventListener('DOMContentLoaded', () => {
         data.keys.forEach(k => {
           const isExpired = k.isExpired || k.effectiveStatus === 'expired';
           const isRevoked = k.status === 'revoked';
+          const perms = Array.isArray(k.permissions) && k.permissions.length > 0 ? k.permissions : ['read'];
+          const hasCreate = perms.includes('create');
+          const hasUpdate = perms.includes('update');
+          const hasDelete = perms.includes('delete');
+          const isReadOnly = !hasCreate && !hasUpdate && !hasDelete;
+
+          let permsBadges = '';
+          if (isReadOnly) {
+            permsBadges = `<span class="doc-badge" style="background:rgba(100,116,139,0.16); color:var(--text-muted); padding:0.12rem 0.4rem; font-size:0.74rem;">${escapeHtml(_t('llm.perm_read_only', 'Read-only'))}</span>`;
+          } else {
+            const parts = [
+              `<span class="doc-badge" style="background:rgba(100,116,139,0.16); color:var(--text-muted); padding:0.12rem 0.35rem; font-size:0.72rem;">${escapeHtml(_t('llm.perm_read', 'Read'))}</span>`
+            ];
+            if (hasCreate) {
+              parts.push(`<span class="doc-badge" style="background:#10b981; color:#fff; padding:0.12rem 0.35rem; font-size:0.72rem;">${escapeHtml(_t('llm.perm_add_short', 'Add'))}</span>`);
+            }
+            if (hasUpdate) {
+              parts.push(`<span class="doc-badge" style="background:#f59e0b; color:#fff; padding:0.12rem 0.35rem; font-size:0.72rem;">${escapeHtml(_t('llm.perm_update_short', 'Update'))}</span>`);
+            }
+            if (hasDelete) {
+              parts.push(`<span class="doc-badge" style="background:#ef4444; color:#fff; padding:0.12rem 0.35rem; font-size:0.72rem;">${escapeHtml(_t('llm.perm_delete_short', 'Delete'))}</span>`);
+            }
+            permsBadges = `<div style="display:flex; flex-wrap:wrap; gap:0.25rem;">${parts.join('')}</div>`;
+          }
 
           let statusBadge = '<span class="doc-badge badge-md" style="background:#10b981; color:#fff;">Active</span>';
           if (isRevoked) {
@@ -606,11 +631,13 @@ document.addEventListener('DOMContentLoaded', () => {
           html += `</div></td>`;
           html += `<td style="padding:0.6rem 0.5rem;">${scopeText}</td>`;
           html += `<td style="padding:0.6rem 0.5rem;">${typesList}</td>`;
+          html += `<td style="padding:0.6rem 0.5rem;">${permsBadges}</td>`;
           html += `<td style="padding:0.6rem 0.5rem; font-size:0.82rem;">${expText}</td>`;
           html += `<td style="padding:0.6rem 0.5rem; font-size:0.82rem;">${lastUsedText}</td>`;
           html += `<td style="padding:0.6rem 0.5rem;">${statusBadge}</td>`;
           html += `<td style="padding:0.6rem 0.5rem; text-align:right; white-space:nowrap;">`;
           html += `<button type="button" class="btn btn-outline btn-sm btn-copy-llm-tree-url" data-url="${escapeHtml(treeUrl)}" title="Copy Tree API URL" style="padding:0.2rem 0.45rem; margin-right:0.3rem;">🔗 Tree URL</button>`;
+          html += `<button type="button" class="btn btn-outline btn-sm btn-edit-llm-permissions" data-id="${escapeHtml(k.id)}" title="${escapeHtml(_t('llm.edit_permissions_title', 'Edit key permissions'))}" style="padding:0.2rem 0.45rem; margin-right:0.3rem;">${escapeHtml(_t('llm.edit_permissions_btn', 'Permissions'))}</button>`;
 
           if (isRevoked) {
             html += `<button type="button" class="btn btn-outline btn-sm btn-toggle-llm-key" data-id="${escapeHtml(k.id)}" data-status="active" title="Reactivate key" style="padding:0.2rem 0.45rem; margin-right:0.3rem; color:#10b981;">Reactivate</button>`;
@@ -624,6 +651,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
           html += `<button type="button" class="btn btn-outline btn-sm btn-delete-llm-key" data-id="${escapeHtml(k.id)}" data-name="${escapeHtml(k.name)}" title="Delete key" style="padding:0.2rem 0.45rem; color:#ef4444;">Delete</button>`;
           html += `</td></tr>`;
+
+          // Inline permissions editor row (collapsed by default)
+          html += `<tr class="llm-key-perms-row" data-id="${escapeHtml(k.id)}" style="display:none; background:var(--bg-surface, rgba(0,0,0,0.02)); border-bottom:1px solid var(--border-color);">`;
+          html += `<td colspan="8" style="padding:0.65rem 0.75rem;">`;
+          html += `<div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem;">`;
+          html += `<div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.9rem; font-size:0.84rem;">`;
+          html += `<strong style="font-size:0.82rem; color:var(--text-muted);">${escapeHtml(_t('llm.permissions_for', 'Permissions:'))}</strong>`;
+          html += `<label style="display:flex; align-items:center; gap:0.25rem; opacity:0.75; cursor:not-allowed;"><input type="checkbox" checked disabled> ${escapeHtml(_t('llm.perm_read', 'Read'))}</label>`;
+          html += `<label style="display:flex; align-items:center; gap:0.25rem; cursor:pointer;"><input type="checkbox" class="llm-perm-cb" value="create"${hasCreate ? ' checked' : ''}> ${escapeHtml(_t('llm.perm_create', 'Add Pages'))}</label>`;
+          html += `<label style="display:flex; align-items:center; gap:0.25rem; cursor:pointer;"><input type="checkbox" class="llm-perm-cb" value="update"${hasUpdate ? ' checked' : ''}> ${escapeHtml(_t('llm.perm_update', 'Update Pages'))}</label>`;
+          html += `<label style="display:flex; align-items:center; gap:0.25rem; cursor:pointer;"><input type="checkbox" class="llm-perm-cb" value="delete"${hasDelete ? ' checked' : ''}> ${escapeHtml(_t('llm.perm_delete', 'Delete Pages'))}</label>`;
+          html += `</div>`;
+          html += `<div style="display:flex; gap:0.4rem;">`;
+          html += `<button type="button" class="btn btn-primary btn-sm btn-save-llm-permissions" data-id="${escapeHtml(k.id)}" style="padding:0.2rem 0.65rem;">${escapeHtml(_t('common.save', 'Save'))}</button>`;
+          html += `<button type="button" class="btn btn-outline btn-sm btn-cancel-llm-permissions" data-id="${escapeHtml(k.id)}" style="padding:0.2rem 0.55rem;">${escapeHtml(_t('common.cancel', 'Cancel'))}</button>`;
+          html += `</div></div></td></tr>`;
         });
 
         html += '</tbody></table>';
@@ -653,6 +696,50 @@ document.addEventListener('DOMContentLoaded', () => {
                 btn.textContent = '✓ Copied';
                 setTimeout(() => { btn.textContent = origText; }, 1500);
               });
+            }
+          });
+        });
+
+        // Bind toggle inline permissions editor
+        container.querySelectorAll('.btn-edit-llm-permissions').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const keyId = btn.getAttribute('data-id');
+            const row = container.querySelector(`.llm-key-perms-row[data-id="${CSS.escape(keyId)}"]`);
+            if (!row) return;
+            const isVisible = row.style.display !== 'none';
+            container.querySelectorAll('.llm-key-perms-row').forEach(r => { r.style.display = 'none'; });
+            row.style.display = isVisible ? 'none' : 'table-row';
+          });
+        });
+
+        container.querySelectorAll('.btn-cancel-llm-permissions').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const keyId = btn.getAttribute('data-id');
+            const row = container.querySelector(`.llm-key-perms-row[data-id="${CSS.escape(keyId)}"]`);
+            if (row) row.style.display = 'none';
+          });
+        });
+
+        container.querySelectorAll('.btn-save-llm-permissions').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const keyId = btn.getAttribute('data-id');
+            const row = container.querySelector(`.llm-key-perms-row[data-id="${CSS.escape(keyId)}"]`);
+            if (!row) return;
+            const selectedPerms = ['read'];
+            row.querySelectorAll('.llm-perm-cb:checked').forEach(cb => {
+              selectedPerms.push(cb.value);
+            });
+            const formData = new FormData();
+            formData.append('action', 'update_llm_key_permissions');
+            formData.append('keyId', keyId);
+            formData.append('permissions', selectedPerms.join(','));
+
+            const res = await fetch('api/admin.php', { method: 'POST', body: formData });
+            const result = await res.json();
+            if (result.success) {
+              loadLlmKeysList();
+            } else {
+              alert('Failed to update key permissions: ' + (result.error || 'Unknown error'));
             }
           });
         });
@@ -743,6 +830,14 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       formData.delete('allowedTypes[]');
       formData.append('allowedTypes', checkedTypes.join(','));
+
+      // Collect permissions from checkboxes ('read' is always included)
+      const checkedPerms = ['read'];
+      addLlmKeyForm.querySelectorAll('input[name="permissions[]"]:checked').forEach(cb => {
+        checkedPerms.push(cb.value);
+      });
+      formData.delete('permissions[]');
+      formData.append('permissions', checkedPerms.join(','));
 
       try {
         const res = await fetch('api/admin.php', { method: 'POST', body: formData });

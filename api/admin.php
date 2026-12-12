@@ -435,8 +435,19 @@ switch ($action) {
         if (is_string($rawTypes)) {
             $rawTypes = array_filter(array_map('trim', explode(',', $rawTypes)));
         }
+        $rawPermissions = $_POST['permissions'] ?? ['read'];
         $keyExpiresAt = !empty($_POST['expiresAt']) ? trim($_POST['expiresAt']) : null;
-        echo json_encode(LlmAccess::generateKey($keyName, $keyCategory, (array)$rawTypes, $keyExpiresAt));
+        echo json_encode(LlmAccess::generateKey($keyName, $keyCategory, (array)$rawTypes, $keyExpiresAt, $rawPermissions));
+        break;
+
+    case 'update_llm_key_permissions':
+        if (!Auth::isAdmin()) {
+            echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+            exit;
+        }
+        $keyId = trim($_POST['keyId'] ?? '');
+        $rawPermissions = $_POST['permissions'] ?? ['read'];
+        echo json_encode(LlmAccess::updateKeyPermissions($keyId, $rawPermissions));
         break;
 
     case 'revoke_llm_key':

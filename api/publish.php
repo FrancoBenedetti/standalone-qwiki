@@ -81,10 +81,59 @@ function validate_theme_filename($rawTheme) {
     return $themeFile;
 }
 
+function llm_require_permission($llmKeyRecord, array $anyOfPermissions, string $errorMessage): void {
+    if ($llmKeyRecord === null) {
+        return;
+    }
+    foreach ($anyOfPermissions as $perm) {
+        if (LlmAccess::hasPermission($llmKeyRecord, $perm)) {
+            return;
+        }
+    }
+    http_response_code(403);
+    echo json_encode([
+        'success' => false,
+        'code' => 'INSUFFICIENT_KEY_PERMISSION',
+        'error' => $errorMessage
+    ]);
+    exit;
+}
+
+function llm_require_category_scope($llmKeyRecord, string $categoryId, array $books, string $errorMessage = 'API key is not authorized for this category'): void {
+    if ($llmKeyRecord === null) {
+        return;
+    }
+    if (!LlmAccess::isCategoryInScope($llmKeyRecord, $categoryId, $books)) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'code' => 'CATEGORY_OUT_OF_SCOPE',
+            'error' => $errorMessage
+        ]);
+        exit;
+    }
+}
+
+function llm_require_doc_type($llmKeyRecord, string $docType): void {
+    if ($llmKeyRecord === null) {
+        return;
+    }
+    if (!LlmAccess::isTypePermitted($docType, $llmKeyRecord)) {
+        http_response_code(403);
+        echo json_encode([
+            'success' => false,
+            'code' => 'DOC_TYPE_NOT_PERMITTED',
+            'error' => "Document type '{$docType}' is not permitted for this API key."
+        ]);
+        exit;
+    }
+}
+
 // 2. Dispatch Action
 $action = trim($_POST['action'] ?? $_GET['action'] ?? 'publish_doc');
 
 if ($action === 'upload_image' || $action === 'upload_asset' || $action === 'upload_media') {
+    llm_require_permission($llmKeyRecord, ['create', 'update'], 'API key is not authorized to upload media assets (requires create or update permission).');
     $fileKey = isset($_FILES['image']) ? 'image' : (isset($_FILES['file']) ? 'file' : (isset($_FILES['asset']) ? 'asset' : null));
     if (!$fileKey || $_FILES[$fileKey]['error'] !== UPLOAD_ERR_OK) {
         http_response_code(400);
@@ -191,6 +240,7 @@ if ($action === 'save_theme' || $action === 'upload_theme') {
         echo json_encode(['success' => false, 'error' => 'Category-scoped API key cannot upload site themes']);
         exit;
     }
+    llm_require_permission($llmKeyRecord, ['update'], 'API key is not authorized to upload site themes (requires update permission).');
 
     $rawTheme = $_POST['theme'] ?? '';
     $content = $_POST['content'] ?? '';
@@ -251,6 +301,7 @@ if ($action === 'set_site_theme') {
         echo json_encode(['success' => false, 'error' => 'Category-scoped API key cannot modify site theme']);
         exit;
     }
+    llm_require_permission($llmKeyRecord, ['update'], 'API key is not authorized to modify site theme (requires update permission).');
 
     $themeFile = validate_theme_filename($_POST['theme'] ?? '');
     if ($themeFile === false) {
@@ -292,6 +343,8 @@ if ($action === 'create_category' || $action === 'add_book' || $action === 'upda
     }
 
     if (Navigation::isSlugTaken($catId, $config['books'] ?? [])) {
+        llm_require_permission($llmKeyRecord, ['update'], 'API key is not authorized to update categories (requires update permission).');
+        llm_require_category_scope($llmKeyRecord, $catId, $config['books'] ?? []);
         $updated = false;
         $resolvedTitle = $catTitle;
         $resolvedDesc = $catDesc;
@@ -336,9 +389,25 @@ if ($action === 'create_category' || $action === 'add_book' || $action === 'upda
     }
 
     if (empty($catTitle)) {
+        llm_require_permission($llmKeyRecord, ['update'], 'API key is not authorized to update categories (requires update permission).');
         http_response_code(404);
         echo json_encode(['success' => false, 'error' => 'Category not found']);
         exit;
+    }
+
+    if (in_array($action, ['update_category', 'edit_category'], true)) {
+        llm_require_permission($llmKeyRecord, ['update'], 'API key is not authorized to update categories (requires update permission).');
+    } else {
+        llm_require_permission($llmKeyRecord, ['create'], 'API key is not authorized to create categories (requires create permission).');
+    }
+
+    if ($llmKeyRecord !== null && !empty($llmKeyRecord['category']) && strtolower((string)$llmKeyRecord['category']) !== 'all') {
+        if (empty($parentId)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'code' => 'CATEGORY_OUT_OF_SCOPE', 'error' => 'Category-scoped API key cannot create top-level categories']);
+            exit;
+        }
+        llm_require_category_scope($llmKeyRecord, $parentId, $config['books'] ?? []);
     }
 
     $baseDir = Config::getBaseDir();
@@ -435,21 +504,22 @@ if ($action === 'create_category' || $action === 'add_book' || $action === 'upda
 
 if ($action === 'list_categories' || $action === 'get_books') {
     $categories = [];
-    $collectCats = function(array $nodes, ?string $parentId = null, ?string $parentFolder = null, int $depth = 0) use (&$collectCats, &$categories, $llmKeyRecord) {
+    $collectCats = function(array $nodes, ?string $parentId = null, ?string $parentFolder = null, int $depth = 0, bool $inScopedBranch = false) use (&$collectCats, &$categories, $llmKeyRecord) {
+        $isScopedKey = ($llmKeyRecord !== null && !empty($llmKeyRecord['category']) && strtolower((string)$llmKeyRecord['category']) !== 'all');
         foreach ($nodes as $node) {
             if (($node['type'] ?? '') === 'folder' || !empty($node['items'])) {
                 $catId = $node['id'] ?? '';
                 if ($catId === '') continue;
-                if ($llmKeyRecord !== null && !empty($llmKeyRecord['category']) && $llmKeyRecord['category'] !== 'all') {
-                    // Only include if matches or is inside scoped category
-                    if ($depth === 0 && strcasecmp((string)$llmKeyRecord['category'], (string)$catId) !== 0) {
-                        if (!empty($node['items']) && is_array($node['items'])) {
-                            $collectCats($node['items'], $catId, $node['folder'] ?? ('content/' . $catId), $depth + 1);
-                        }
-                        continue;
-                    }
-                }
                 $folder = $node['folder'] ?? (!empty($parentFolder) ? ($parentFolder . '/' . $catId) : ('content/' . $catId));
+                $nowInScoped = $inScopedBranch || !$isScopedKey
+                    || strcasecmp((string)$llmKeyRecord['category'], (string)$catId) === 0
+                    || strcasecmp((string)$llmKeyRecord['category'], (string)($node['title'] ?? '')) === 0;
+                if (!$nowInScoped) {
+                    if (!empty($node['items']) && is_array($node['items'])) {
+                        $collectCats($node['items'], $catId, $folder, $depth + 1, false);
+                    }
+                    continue;
+                }
                 $categories[] = [
                     'id' => $catId,
                     'title' => $node['title'] ?? $catId,
@@ -460,7 +530,7 @@ if ($action === 'list_categories' || $action === 'get_books') {
                     'folder' => $folder
                 ];
                 if (!empty($node['items']) && is_array($node['items'])) {
-                    $collectCats($node['items'], $catId, $folder, $depth + 1);
+                    $collectCats($node['items'], $catId, $folder, $depth + 1, true);
                 }
             }
         }
@@ -471,6 +541,7 @@ if ($action === 'list_categories' || $action === 'get_books') {
 }
 
 if ($action === 'delete_chapter' || $action === 'delete_doc') {
+    llm_require_permission($llmKeyRecord, ['delete'], 'API key is not authorized to delete pages (requires delete permission).');
     $slug = trim($_POST['slug'] ?? $_GET['slug'] ?? '');
     $bookId = trim($_POST['bookId'] ?? $_GET['bookId'] ?? '');
 
@@ -480,6 +551,14 @@ if ($action === 'delete_chapter' || $action === 'delete_doc') {
         exit;
     }
 
+    $parentBook = null;
+    $chapterToDelete = Navigation::findChapterBySlug($config['books'] ?? [], $slug, $parentBook);
+    if ($chapterToDelete !== null && $llmKeyRecord !== null) {
+        $chapterParentId = Navigation::findChapterParentId($config['books'] ?? [], $slug) ?? ($parentBook['id'] ?? $bookId);
+        llm_require_category_scope($llmKeyRecord, (string)$chapterParentId, $config['books'] ?? []);
+        llm_require_doc_type($llmKeyRecord, LlmAccess::detectItemType($chapterToDelete));
+    }
+
     if (Config::isChapterProtected($slug, $config['books'] ?? []) || Config::isChapterAncestorProtected($slug, $config['books'] ?? [])) {
         http_response_code(403);
         echo json_encode(['success' => false, 'error' => 'This document is protected and cannot be deleted.']);
@@ -487,8 +566,6 @@ if ($action === 'delete_chapter' || $action === 'delete_doc') {
     }
 
     $permanent = !empty($_POST['permanent']) && ($_POST['permanent'] === '1' || $_POST['permanent'] === 'true');
-    $parentBook = null;
-    $chapterToDelete = Navigation::findChapterBySlug($config['books'] ?? [], $slug, $parentBook);
     if ($chapterToDelete && !empty($chapterToDelete['file'])) {
         LockManager::releaseLock($chapterToDelete['file'], '', 'api_publish', true);
     }
@@ -681,6 +758,8 @@ if ($action === 'resolve_share_key' || $action === 'get_chapter_by_share_key' ||
         $baseUrl = Config::getBaseUrl();
         $slug = $chapter['slug'] ?? '';
         $bookId = Navigation::findChapterParentId($config['books'] ?? [], $slug) ?? ($matchedParent['id'] ?? '');
+        llm_require_category_scope($llmKeyRecord, (string)$bookId, $config['books'] ?? []);
+        llm_require_doc_type($llmKeyRecord, LlmAccess::detectItemType($chapter));
         $fullUrl = $baseUrl . urlencode($bookId) . '/' . urlencode($slug);
         $shareUrl = $baseUrl . '?share=' . urlencode($shareKey);
         echo json_encode([
@@ -788,13 +867,8 @@ if ($action === 'get_doc' || $action === 'pull_doc' || $action === 'get_chapter'
         ? $reqBookId
         : (Navigation::findChapterParentId($config['books'] ?? [], $resolvedSlug) ?? ($matchedParent['id'] ?? ''));
 
-    if ($llmKeyRecord !== null && !empty($llmKeyRecord['category']) && $llmKeyRecord['category'] !== 'all') {
-        if (strcasecmp((string)$llmKeyRecord['category'], (string)$resolvedBookId) !== 0) {
-            http_response_code(403);
-            echo json_encode(['success' => false, 'error' => 'API key is not authorized for this category']);
-            exit;
-        }
-    }
+    llm_require_category_scope($llmKeyRecord, (string)$resolvedBookId, $config['books'] ?? []);
+    llm_require_doc_type($llmKeyRecord, LlmAccess::detectItemType($matchedChapter));
 
     $baseDir = Config::getBaseDir();
     $baseUrl = Config::getBaseUrl();
@@ -912,6 +986,7 @@ if ($action === 'get_doc' || $action === 'pull_doc' || $action === 'get_chapter'
 }
 
 if ($action === 'set_status' || $action === 'update_status') {
+    llm_require_permission($llmKeyRecord, ['update'], 'API key is not authorized to update document status (requires update permission).');
     $identifier = trim($_POST['shareKey'] ?? $_POST['slug'] ?? $_POST['file'] ?? $_GET['shareKey'] ?? $_GET['slug'] ?? '');
     $newStatus = strtolower(trim($_POST['status'] ?? $_GET['status'] ?? ''));
     $approver = trim($_POST['approver'] ?? '');
@@ -934,6 +1009,42 @@ if ($action === 'set_status' || $action === 'update_status') {
         http_response_code(400);
         echo json_encode(['success' => false, 'error' => 'Invalid status. Allowed: ' . implode(', ', Navigation::VALID_STATUSES)]);
         exit;
+    }
+
+    if ($llmKeyRecord !== null) {
+        $statusTargetChapter = null;
+        $statusParentBook = null;
+        $statusTargetChapter = Navigation::findChapterByShareKey($config['books'] ?? [], $identifier, $statusParentBook);
+        if ($statusTargetChapter === null) {
+            $statusTargetChapter = Navigation::findChapterBySlug($config['books'] ?? [], $identifier, $statusParentBook);
+        }
+        if ($statusTargetChapter === null) {
+            $findStatusByFile = function(array $nodes, string $targetFile, $curParent = null) use (&$findStatusByFile) {
+                foreach ($nodes as $node) {
+                    $isFolder = (isset($node['type']) && $node['type'] === 'folder') || !empty($node['items']);
+                    if ($isFolder) {
+                        if (!empty($node['items']) && is_array($node['items'])) {
+                            $res = $findStatusByFile($node['items'], $targetFile, $node);
+                            if ($res !== null) return $res;
+                        }
+                    } elseif (($node['file'] ?? '') === $targetFile) {
+                        return ['chapter' => $node, 'parent' => $curParent];
+                    }
+                }
+                return null;
+            };
+            $fMatch = $findStatusByFile($config['books'] ?? [], $identifier);
+            if ($fMatch !== null) {
+                $statusTargetChapter = $fMatch['chapter'];
+                $statusParentBook = $fMatch['parent'];
+            }
+        }
+        if ($statusTargetChapter !== null) {
+            $statusSlug = $statusTargetChapter['slug'] ?? '';
+            $statusParentId = Navigation::findChapterParentId($config['books'] ?? [], $statusSlug) ?? ($statusParentBook['id'] ?? '');
+            llm_require_category_scope($llmKeyRecord, (string)$statusParentId, $config['books'] ?? []);
+            llm_require_doc_type($llmKeyRecord, LlmAccess::detectItemType($statusTargetChapter));
+        }
     }
 
     $updatedChapter = Navigation::updateChapterStatus($config['books'], $identifier, $newStatus, [
@@ -1036,10 +1147,8 @@ $resolveFormChapter = function() use ($config, $llmKeyRecord) {
         ? $reqBookId
         : (Navigation::findChapterParentId($config['books'] ?? [], $resolvedSlug) ?? ($matchedParent['id'] ?? ''));
 
-    if ($llmKeyRecord !== null && !empty($llmKeyRecord['category']) && $llmKeyRecord['category'] !== 'all') {
-        if (strcasecmp((string)$llmKeyRecord['category'], (string)$resolvedBookId) !== 0) {
-            return ['error' => 'API key is not authorized for this category', 'code' => 403];
-        }
+    if ($llmKeyRecord !== null && !LlmAccess::isCategoryInScope($llmKeyRecord, (string)$resolvedBookId, $config['books'] ?? [])) {
+        return ['error' => 'API key is not authorized for this category', 'code' => 403];
     }
 
     $relFile = $matchedChapter['file'] ?? '';
@@ -1270,6 +1379,7 @@ if ($action === 'get_form_submissions' || $action === 'ext_form_get_submissions'
 }
 
 if ($action === 'delete_form_submission' || $action === 'ext_form_delete_submission') {
+    llm_require_permission($llmKeyRecord, ['delete'], 'API key is not authorized to delete form submissions (requires delete permission).');
     $resolved = $resolveFormChapter();
     if (isset($resolved['error'])) {
         http_response_code($resolved['code'] ?? 404);
@@ -1324,6 +1434,7 @@ if ($action === 'delete_form_submission' || $action === 'ext_form_delete_submiss
 }
 
 if ($action === 'clear_form_submissions' || $action === 'ext_form_clear_submissions') {
+    llm_require_permission($llmKeyRecord, ['delete'], 'API key is not authorized to clear form submissions (requires delete permission).');
     $resolved = $resolveFormChapter();
     if (isset($resolved['error'])) {
         http_response_code($resolved['code'] ?? 404);
@@ -1345,6 +1456,11 @@ if ($action === 'clear_form_submissions' || $action === 'ext_form_clear_submissi
 }
 
 // 3. Extract and Validate Document Inputs
+if (in_array($action, ['update_doc', 'edit_doc'], true)) {
+    llm_require_permission($llmKeyRecord, ['update'], 'API key is not authorized to update existing pages (requires update permission).');
+} else {
+    llm_require_permission($llmKeyRecord, ['create', 'update'], 'API key is read-only and is not authorized to add or update pages.');
+}
 $bookId = trim($_POST['bookId'] ?? '');
 $title = trim($_POST['title'] ?? '');
 $content = $_POST['content'] ?? '';
@@ -1361,6 +1477,7 @@ $type = strtolower(trim($_POST['type'] ?? 'markdown'));
 if (!in_array($type, ['markdown', 'html', 'form'], true)) {
     $type = 'markdown';
 }
+llm_require_doc_type($llmKeyRecord, $type);
 
 $ogTitle = trim($_POST['ogTitle'] ?? ($_POST['og_title'] ?? ''));
 $description = trim($_POST['description'] ?? '');
@@ -1432,6 +1549,8 @@ if ($targetFolder === null && strpos($bookId, '/') !== false) {
 if ($targetFolder === null) {
     $targetFolder = $bookId;
 }
+
+llm_require_category_scope($llmKeyRecord, $targetNodeId, $config['books'] ?? []);
 
 // Verify directory safety
 $baseDir = Config::getBaseDir();
@@ -1548,6 +1667,18 @@ if ($existingChapter === null) {
             $existingParentId = $targetNodeId;
             break;
         }
+    }
+}
+
+if ($llmKeyRecord !== null) {
+    if ($existingChapter !== null) {
+        llm_require_permission($llmKeyRecord, ['update'], 'API key is not authorized to update existing pages (requires update permission).');
+        if ($existingParentId !== null) {
+            llm_require_category_scope($llmKeyRecord, (string)$existingParentId, $config['books'] ?? [], 'API key is not authorized to modify pages in this category.');
+        }
+        llm_require_category_scope($llmKeyRecord, (string)$targetNodeId, $config['books'] ?? []);
+    } else {
+        llm_require_permission($llmKeyRecord, ['create'], 'API key is not authorized to add new pages (requires create permission).');
     }
 }
 

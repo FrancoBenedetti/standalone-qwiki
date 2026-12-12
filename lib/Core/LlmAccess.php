@@ -4,6 +4,129 @@ namespace Qwiki\Core;
 class LlmAccess {
     const KEY_PREFIX = 'qwk_llm_';
     const VALID_DOC_TYPES = ['markdown', 'html', 'pdf', 'gdoc', 'form'];
+    const VALID_PERMISSIONS = ['read', 'create', 'update', 'delete'];
+
+    /**
+     * Normalize key permissions into canonical ordered list.
+     * 'read' is always included. Legacy keys without a permissions field default to ['read'].
+     *
+     * @param mixed $rawPermissions
+     * @return array
+     */
+    public static function normalizePermissions($rawPermissions): array {
+        $items = [];
+        if (is_string($rawPermissions)) {
+            $items = array_filter(array_map('trim', explode(',', $rawPermissions)));
+        } elseif (is_array($rawPermissions)) {
+            $items = $rawPermissions;
+        }
+
+        $granted = ['read' => true];
+        foreach ($items as $item) {
+            if (!is_string($item)) {
+                continue;
+            }
+            $perm = strtolower(trim($item));
+            if ($perm === 'add') {
+                $perm = 'create';
+            } elseif ($perm === 'edit') {
+                $perm = 'update';
+            } elseif ($perm === 'write') {
+                $granted['create'] = true;
+                $granted['update'] = true;
+                continue;
+            }
+            if (in_array($perm, self::VALID_PERMISSIONS, true)) {
+                $granted[$perm] = true;
+            }
+        }
+
+        $ordered = [];
+        foreach (self::VALID_PERMISSIONS as $validPerm) {
+            if (!empty($granted[$validPerm])) {
+                $ordered[] = $validPerm;
+            }
+        }
+        return $ordered;
+    }
+
+    /**
+     * Check whether a key record grants a specific permission ('read', 'create', 'update', 'delete')
+     *
+     * @param array $keyRecord
+     * @param string $permission
+     * @return bool
+     */
+    public static function hasPermission(array $keyRecord, string $permission): bool {
+        $normalized = self::normalizePermissions($keyRecord['permissions'] ?? null);
+        return in_array(strtolower(trim($permission)), $normalized, true);
+    }
+
+    /**
+     * Check whether a target category/folder ID (or relative folder path) falls inside
+     * the key's authorized category branch (the scoped category itself or any descendant folder).
+     *
+     * @param array $keyRecord
+     * @param string $targetCategoryId
+     * @param array $books
+     * @return bool
+     */
+    public static function isCategoryInScope(array $keyRecord, string $targetCategoryId, array $books): bool {
+        $keyCategory = trim((string)($keyRecord['category'] ?? ''));
+        if ($keyCategory === '' || strtolower($keyCategory) === 'all') {
+            return true;
+        }
+
+        $target = trim($targetCategoryId, " \t\n\r\0\x0B/");
+        if ($target === '') {
+            return false;
+        }
+
+        $hasSlash = strpos($target, '/') !== false;
+        $foundInScope = false;
+
+        $walk = function(array $nodes, bool $inScope, string $parentPath) use (&$walk, $keyCategory, $target, $hasSlash, &$foundInScope) {
+            foreach ($nodes as $node) {
+                if ($foundInScope) {
+                    return;
+                }
+                $isFolder = (isset($node['type']) && strtolower((string)$node['type']) === 'folder') || !empty($node['items']);
+                if (!$isFolder) {
+                    continue;
+                }
+
+                $nodeId = (string)($node['id'] ?? $node['slug'] ?? '');
+                $nodeTitle = (string)($node['title'] ?? $nodeId);
+                $nodeFolder = trim(preg_replace('#^content/#i', '', (string)($node['folder'] ?? '')), '/');
+                $curPath = $parentPath !== '' ? ($parentPath . '/' . $nodeId) : $nodeId;
+
+                $nowInScope = $inScope
+                    || ($nodeId !== '' && strcasecmp($nodeId, $keyCategory) === 0)
+                    || ($nodeTitle !== '' && strcasecmp($nodeTitle, $keyCategory) === 0);
+
+                if ($nowInScope) {
+                    if (!$hasSlash && $nodeId !== '' && strcasecmp($nodeId, $target) === 0) {
+                        $foundInScope = true;
+                        return;
+                    }
+                    if ($hasSlash && (
+                        strcasecmp($curPath, $target) === 0
+                        || ($nodeFolder !== '' && strcasecmp($nodeFolder, $target) === 0)
+                    )) {
+                        $foundInScope = true;
+                        return;
+                    }
+                }
+
+                if (!empty($node['items']) && is_array($node['items'])) {
+                    $walk($node['items'], $nowInScope, $curPath);
+                }
+            }
+        };
+
+        $walk($books, false, '');
+        return $foundInScope;
+    }
 
     /**
      * Retrieve all configured LLM access keys from qwiki.json
@@ -21,6 +144,7 @@ class LlmAccess {
         foreach ($keys as &$key) {
             $isExpired = !empty($key['expiresAt']) && strtotime($key['expiresAt']) < $now;
             $key['isExpired'] = $isExpired;
+            $key['permissions'] = self::normalizePermissions($key['permissions'] ?? null);
             if (($key['status'] ?? 'active') === 'revoked') {
                 $key['effectiveStatus'] = 'revoked';
             } elseif ($isExpired) {
@@ -41,9 +165,10 @@ class LlmAccess {
      * @param string $category Scoped branch/category ID, or empty string for all categories
      * @param array $allowedTypes Permitted document types (defaults to ['markdown'])
      * @param string|null $expiresAt Optional expiration datetime string
+     * @param array|string|null $permissions Permitted actions (defaults to ['read'])
      * @return array Result array with generated key record
      */
-    public static function generateKey(string $name, string $category = '', array $allowedTypes = ['markdown'], ?string $expiresAt = null): array {
+    public static function generateKey(string $name, string $category = '', array $allowedTypes = ['markdown'], ?string $expiresAt = null, $permissions = ['read']): array {
         $name = trim($name);
         if (empty($name)) {
             return ['success' => false, 'error' => 'A name or purpose for the key is required.'];
@@ -82,12 +207,15 @@ class LlmAccess {
             $keyId = 'key_' . substr(md5((string)mt_rand()), 0, 12);
         }
 
+        $cleanPermissions = self::normalizePermissions($permissions);
+
         $newRecord = [
             'id' => $keyId,
             'key' => $token,
             'name' => $name,
             'category' => trim($category),
             'allowedTypes' => $cleanTypes,
+            'permissions' => $cleanPermissions,
             'expiresAt' => $expDate,
             'createdAt' => date('Y-m-d H:i:s'),
             'lastUsedAt' => null,
@@ -222,6 +350,41 @@ class LlmAccess {
         }
 
         return ['success' => false, 'error' => 'Failed to update key expiry.'];
+    }
+
+    /**
+     * Update permissions for an existing key without rotating its token
+     *
+     * @param string $keyId Key ID
+     * @param array|string|null $permissions Desired permissions ('read' is always included)
+     * @return array
+     */
+    public static function updateKeyPermissions(string $keyId, $permissions): array {
+        $cleanPermissions = self::normalizePermissions($permissions);
+
+        $config = Config::load();
+        $keys = $config['llmKeys'] ?? [];
+        $found = false;
+
+        foreach ($keys as &$key) {
+            if (($key['id'] ?? '') === $keyId) {
+                $key['permissions'] = $cleanPermissions;
+                $found = true;
+                break;
+            }
+        }
+        unset($key);
+
+        if (!$found) {
+            return ['success' => false, 'error' => 'Key not found.'];
+        }
+
+        $config['llmKeys'] = $keys;
+        if (Config::save($config)) {
+            return ['success' => true, 'permissions' => $cleanPermissions];
+        }
+
+        return ['success' => false, 'error' => 'Failed to update key permissions.'];
     }
 
     /**

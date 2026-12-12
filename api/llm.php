@@ -88,6 +88,7 @@ switch ($mode) {
             'key_name' => $keyRecord['name'],
             'category_scope' => !empty($keyRecord['category']) ? $keyRecord['category'] : 'all',
             'allowed_types' => $keyRecord['allowedTypes'],
+            'permissions' => $keyRecord['permissions'] ?? LlmAccess::normalizePermissions(null),
             'total_documents' => count($treeDocs),
             'documents' => $treeDocs
         ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);

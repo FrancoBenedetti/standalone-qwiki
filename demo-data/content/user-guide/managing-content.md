@@ -300,7 +300,7 @@ To embed authoritative documentation from another Qwiki installation without dup
 External automation scripts, CI/CD pipelines, and internal tools can publish documents directly into Standalone Qwiki via HTTP POST requests:
 
 - **Endpoint**: `POST /api/publish.php`
-- **Authentication**: Pass your API key via header `X-API-Key: <your-key>` or query string `?apiKey=<your-key>`. Supports either site `publishApiKey` or any active LLM access key (`qwk_llm_...`).
+- **Authentication**: Pass your API key via header `X-API-Key: <your-key>` or query string `?apiKey=<your-key>`. Supports either site `publishApiKey` or an active LLM access key (`qwk_llm_...`) with the required permissions (`create`, `update`, and/or `delete`; LLM keys default to read-only and enforce their configured category branch and document type restrictions).
 - **Category Management Actions**:
   - `action=create_category` (or `add_book`): Dynamically provisions a new top-level or nested category (`id`, `title`, optional `description`, optional `parentId`). If the category already exists, safely updates title and description idempotently.
   - `action=list_categories` (or `get_books`): Returns an array of existing categories with their identifiers, titles, descriptions, and relative folder paths.
