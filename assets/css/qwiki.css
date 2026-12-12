@@ -3579,7 +3579,7 @@ body.mode-fullscreen .gdoc-container iframe {
 
 .share-qr-preview {
   flex-shrink: 0;
-  padding: 6px;
+  padding: 4px;
   background: #ffffff;
   border: 1px solid #e5e7eb;
   border-radius: 6px;
@@ -3588,8 +3588,8 @@ body.mode-fullscreen .gdoc-container iframe {
 
 .share-qr-preview svg {
   display: block;
-  width: 112px;
-  height: 112px;
+  width: 152px;
+  height: 152px;
 }
 
 .share-qr-details {
