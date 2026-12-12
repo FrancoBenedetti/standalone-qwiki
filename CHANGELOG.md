@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.22.0] - Scoped LLM Key Permissions & WAF-Safe Publishing - 2026-12-12
+
+### 🔐 Granular LLM API Key Permissions & Write-Scope Enforcement
+- **Per-Key Read/Write Permissions (`lib/Core/LlmAccess.php`, `api/admin.php`, `api/llm.php`)**: Added canonical per-key permissions (`read`, `create`, `update`, `delete`) with `LlmAccess::normalizePermissions()`, `LlmAccess::hasPermission()`, `LlmAccess::isCategoryInScope()`, and `LlmAccess::updateKeyPermissions()`. Keys default to **Read-only** (`["read"]`), including legacy keys without a stored `permissions` field, and `api/llm.php?mode=tree` now exposes each key's active `permissions`.
+- **Strict Headless Publishing Enforcement (`api/publish.php`)**: Enforced key permissions (`INSUFFICIENT_KEY_PERMISSION`), category branch boundaries (`CATEGORY_OUT_OF_SCOPE`, including nested descendants and cross-category `docId` / `shareKey` hijack protection), and permitted document types (`DOC_TYPE_NOT_PERMITTED`) across document creation, updates, lifecycle changes, category management, media uploads, theme updates, deletions, and form submission management while preserving full access for site-wide `publishApiKey`.
+- **LLM Keys Modal & Inline Permission Editor (`templates/modals/llm_keys.php`, `assets/js/app.js`)**: Added `Read`, `Add Pages` (`create`), `Update Pages` (`update`), and `Delete Pages` (`delete`) permission checkboxes plus `Forms (.form.json)` document type support when creating LLM keys, along with an inline **Permissions** editor (`update_llm_key_permissions`) to adjust key rights at any time without rotating the API token.
+- **Documentation, LLM Skill & Localization (`docs/QWIKI_LLM_SKILL.md`, `demo-data/content/`, `assets/extensions/tool-language/locales/`, `tests/test_llm_key_permissions.php`)**: Added the standalone general LLM access skill guide (`docs/QWIKI_LLM_SKILL.md`), updated Features and Managing Content guides, added full Afrikaans (`af.json`) and Italian (`it.json`) locale parity, and added a 60-assertion test suite (`tests/test_llm_key_permissions.php`).
+
+### 🚀 Headless Publishing API
+- **WAF-Safe Base64 Content Publishing (`api/publish.php`, `tests/test_publish_pull_and_concurrency.php`)**: Added support for `content_base64` on document publishing requests when `content` is omitted, enabling automation scripts and AI agents to safely submit payloads that would otherwise trigger upstream WAF rules, with strict base64 validation returning HTTP 400 on malformed input.
+
+---
+
 ## [1.21.0] - Granular Editorial RBAC Roles - 2026-12-06
 
 ### 🛡️ Access Control & Editorial Workflow

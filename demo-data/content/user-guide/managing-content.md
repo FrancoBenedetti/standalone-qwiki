@@ -315,10 +315,11 @@ External automation scripts, CI/CD pipelines, and internal tools can publish doc
   - `action=list_forms` (or `get_forms`): Lists all forms with `docId`, `sha256`, `fieldsCount`, `submissionsCount`, and `latestSubmissionAt`.
   - `action=get_form_submissions` (or `export_form_csv`): Retrieves form schema and responses with optional `since_id`, `since`, `limit`, and `format=csv` (or `raw_csv=1`) export.
   - `action=delete_form_submission` and `action=clear_form_submissions`: Delete an individual response by `id` or clear all responses for a form.
-- **Supported Formats**:
+- **Supported Formats & WAF-Safe Encoding**:
   - `type: "markdown"` (Default): Plain GitHub-Flavored Markdown.
   - `type: "html"`: Self-contained HTML documents (dossiers, reports). Automatically preserves `<style>`, `@media print`, `<meta>`, and SVG tags while sanitizing executable vectors.
   - `type: "form"`: Interactive JSON form schemas (`.form.json`), automatically initializing and preserving companion `.submissions.json` response files.
+  - `content_base64`: Optional base64-encoded document body accepted when `content` is omitted, preventing upstream WAF rules from blocking API documentation or raw HTML/code payloads.
 - **Response Payload**: The API returns a JSON response containing the document slug, file path, and an auto-generated cryptographic `shareKey` and `shareUrl`:
 ```json
 {
