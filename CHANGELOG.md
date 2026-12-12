@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [1.22.1] - ISO-Compliant QR Code Generator & Screen Scannability - 2026-12-12
+
+### 🐛 QR Code Generation & Scannability Fixes
+- **Full ISO/IEC 18004 QR Generator (`assets/js/qrcode.min.js`)**: Replaced the truncated QR encoder with a full offline, zero-dependency ISO/IEC 18004 implementation supporting Versions 1–40, all four Error Correction Levels (`L`, `M`, `Q`, `H`), UTF-8 Byte mode, and full 8-mask penalty optimization (`§7.8.3`).
+  - Fixed corrupt Version Information blocks for Version 7+ QR codes (Share URLs longer than 57 characters at Level H) by applying proper **BCH(18, 6)** encoding instead of writing raw version integers.
+  - Fixed **16-bit** character count headers for Version 10+ Byte-mode payloads and eliminated silent Version 1 truncation on URLs exceeding 119 characters.
+  - Fixed the Error Correction Level mismatch on 2FA TOTP enrollment QR codes (`ecl = 0` / Level M format header previously paired with Level L Reed-Solomon blocks).
+  - Rendered crisp integer-grid SVG paths (`shape-rendering="crispEdges"`) with a built-in **4-module white quiet zone** on all sides for reliable scanning on screens, downloaded SVGs, and printed decals.
+- **Share Modal QR Preview Sizing (`assets/css/qwiki.css`)**: Increased `.share-qr-preview svg` from `112px` to `152px` (with `4px` outer padding) so high-density Level-H share QR codes remain sharp and easy to scan off standard-DPI screens.
+- **Automated ISO/IEC 18004 Decoder Test Suite (`tests/test_qrcode.js`)**: Added a 14-test Node verification suite that parses rendered SVGs, checks quiet zones and crisp-edge rendering, and strictly decodes payloads with BCH and GF(256) Reed-Solomon syndrome verification across Share URLs (V3–V16+), 2FA `otpauth://` URIs, all ECC levels, and UTF-8 strings.
+
+---
+
 ## [1.22.0] - Scoped LLM Key Permissions & WAF-Safe Publishing - 2026-12-12
 
 ### 🔐 Granular LLM API Key Permissions & Write-Scope Enforcement
