@@ -323,6 +323,140 @@ $extManager->handleAction('ext_form_submit', $_POST);
 $outEmailSubmit = json_decode(ob_get_clean(), true);
 assertTest($outEmailSubmit['success'] === true, 'ext_form_submit succeeds when notificationEmail is set');
 
+// ----------------------------------------------------
+// 9. Test Form Submission with File Upload Field
+// ----------------------------------------------------
+$updatedSchema['fields'][] = [
+    'id' => 'docs',
+    'label' => 'Source Documents',
+    'type' => 'file',
+    'required' => false,
+    'maxFiles' => 2,
+    'accept' => '.pdf,.png'
+];
+$_POST = [
+    'action' => 'ext_form_save_schema',
+    'file' => $outCreate['file'],
+    'schema_json' => json_encode($updatedSchema)
+];
+ob_start();
+$extManager->handleAction('ext_form_save_schema', $_POST);
+ob_end_clean();
+
+// 9a. Optional file field with UPLOAD_ERR_NO_FILE succeeds
+$_POST = [
+    'action' => 'ext_form_submit',
+    'file' => $outCreate['file'],
+    '_qwiki_hp' => '',
+    'fields' => ['name' => 'No File User', 'rating' => 'Medium']
+];
+$_FILES = [
+    'fields' => [
+        'name' => ['docs' => ['']],
+        'type' => ['docs' => ['']],
+        'tmp_name' => ['docs' => ['']],
+        'error' => ['docs' => [UPLOAD_ERR_NO_FILE]],
+        'size' => ['docs' => [0]],
+    ]
+];
+ob_start();
+$extManager->handleAction('ext_form_submit', $_POST);
+$outNoFile = json_decode(ob_get_clean(), true);
+assertTest(($outNoFile['success'] ?? false) === true, 'Optional file field with UPLOAD_ERR_NO_FILE succeeds');
+
+// 9b. Valid PDF upload succeeds and records sanitized filename without saving file to uploads/
+$tmpPdf = tempnam(sys_get_temp_dir(), 'qwiki_test_pdf_');
+file_put_contents($tmpPdf, "%PDF-1.4\n%test\n");
+$_FILES = [
+    'fields' => [
+        'name' => ['docs' => ['../client"guide.pdf']],
+        'type' => ['docs' => ['application/pdf']],
+        'tmp_name' => ['docs' => [$tmpPdf]],
+        'error' => ['docs' => [UPLOAD_ERR_OK]],
+        'size' => ['docs' => [filesize($tmpPdf)]],
+    ]
+];
+ob_start();
+$extManager->handleAction('ext_form_submit', $_POST);
+$outWithPdf = json_decode(ob_get_clean(), true);
+assertTest(($outWithPdf['success'] ?? false) === true, 'Valid PDF upload succeeds');
+
+$subLines = file(preg_replace('/\.form\.json$/i', '.submissions.json', $createdFile), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+$lastSub = json_decode(end($subLines), true);
+assertTest(($lastSub['data']['docs'] ?? '') === 'clientguide.pdf', 'Sanitized filename recorded in submissions.json');
+assertTest(!is_dir($tempDir . '/uploads'), 'No files persisted to uploads/ directory');
+
+// 9c. Disallowed extension (.php) fails
+$_FILES = [
+    'fields' => [
+        'name' => ['docs' => ['shell.php']],
+        'type' => ['docs' => ['application/x-php']],
+        'tmp_name' => ['docs' => [$tmpPdf]],
+        'error' => ['docs' => [UPLOAD_ERR_OK]],
+        'size' => ['docs' => [filesize($tmpPdf)]],
+    ]
+];
+ob_start();
+$extManager->handleAction('ext_form_submit', $_POST);
+$outBadExt = json_decode(ob_get_clean(), true);
+assertTest(($outBadExt['success'] ?? true) === false, 'Disallowed .php extension is rejected');
+
+// 9d. Too many files (> maxFiles=2) fails
+$_FILES = [
+    'fields' => [
+        'name' => ['docs' => ['a.pdf', 'b.pdf', 'c.pdf']],
+        'type' => ['docs' => ['application/pdf', 'application/pdf', 'application/pdf']],
+        'tmp_name' => ['docs' => [$tmpPdf, $tmpPdf, $tmpPdf]],
+        'error' => ['docs' => [UPLOAD_ERR_OK, UPLOAD_ERR_OK, UPLOAD_ERR_OK]],
+        'size' => ['docs' => [100, 100, 100]],
+    ]
+];
+ob_start();
+$extManager->handleAction('ext_form_submit', $_POST);
+$outTooMany = json_decode(ob_get_clean(), true);
+assertTest(($outTooMany['success'] ?? true) === false, 'Exceeding maxFiles (3 > 2) is rejected');
+
+// 9e. Oversized file (> 10 MB) fails
+$_FILES = [
+    'fields' => [
+        'name' => ['docs' => ['huge.pdf']],
+        'type' => ['docs' => ['application/pdf']],
+        'tmp_name' => ['docs' => [$tmpPdf]],
+        'error' => ['docs' => [UPLOAD_ERR_OK]],
+        'size' => ['docs' => [11 * 1024 * 1024]],
+    ]
+];
+ob_start();
+$extManager->handleAction('ext_form_submit', $_POST);
+$outOversize = json_decode(ob_get_clean(), true);
+assertTest(($outOversize['success'] ?? true) === false, 'Oversized file (> 10 MB) is rejected');
+
+// 9f. Required file field with no file fails
+$updatedSchema['fields'][count($updatedSchema['fields']) - 1]['required'] = true;
+$_POST = [
+    'action' => 'ext_form_save_schema',
+    'file' => $outCreate['file'],
+    'schema_json' => json_encode($updatedSchema)
+];
+ob_start();
+$extManager->handleAction('ext_form_save_schema', $_POST);
+ob_end_clean();
+
+$_POST = [
+    'action' => 'ext_form_submit',
+    'file' => $outCreate['file'],
+    '_qwiki_hp' => '',
+    'fields' => ['name' => 'Req File User', 'rating' => 'High']
+];
+$_FILES = [];
+ob_start();
+$extManager->handleAction('ext_form_submit', $_POST);
+$outReqMissing = json_decode(ob_get_clean(), true);
+assertTest(($outReqMissing['success'] ?? true) === false, 'Required file field with no file is rejected');
+
+@unlink($tmpPdf);
+$_FILES = [];
+
 $it = new RecursiveDirectoryIterator($tempDir, RecursiveDirectoryIterator::SKIP_DOTS);
 $files = new RecursiveIteratorIterator($it, RecursiveIteratorIterator::CHILD_FIRST);
 foreach ($files as $file) {
