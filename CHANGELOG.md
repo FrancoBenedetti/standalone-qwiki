@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-13
+
+### Added
+- **Interactive Form File Uploads (`page-form`)**: Added a new `File Upload` field type (`type: "file"`) to the form builder and renderer (`enctype="multipart/form-data"`), allowing respondents to attach 1–2 documents (PDFs, Word docs, Markdown/text, or images; configurable max files and allowed extensions).
+- **Zero-Dependency MIME Email Attachments (`Mailer`)**: Extended `Qwiki\Core\Mailer::send()`, `sendSmtp()`, and `sendPhpMail()` with `multipart/mixed` MIME attachment support via `Mailer::buildMultipartPayload()`, delivering form uploads directly to the form's configured `notificationEmail` without persisting untrusted uploads on disk.
+- **Upload Validation & Security**: Enforces per-file (10 MB) and cumulative (15 MB) size limits, extension allowlists/blocklists, `finfo` MIME verification against disguised executables/scripts/HTML/SVG, filename sanitization, and i18n parity (`ext_form.file_upload_hint` in `af` and `it` locales).
+- **Test Coverage**: Added `tests/test_mailer_attachments.php` and expanded `tests/test_form_page_extension.php` with file upload, validation, and MIME rejection tests.
+
 ---
 
 ## [1.22.1] - ISO-Compliant QR Code Generator & Screen Scannability - 2026-12-12

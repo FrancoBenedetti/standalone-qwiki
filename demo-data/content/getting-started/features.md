@@ -34,7 +34,7 @@
 
 ### C. Interactive Forms (`.form.json`)
 - Native flat-file interactive forms, surveys, and event RSVPs without any SQL database.
-- **Visual Field Builder**: Add, configure, and reorder text inputs, textareas, email fields, select dropdowns, radio buttons, and checkboxes with customized labels, placeholders, and validation rules.
+- **Visual Field Builder**: Add, configure, and reorder text inputs, textareas, email fields, select dropdowns, radio buttons, checkboxes, and file upload fields (supporting 1–2 attachments such as PDFs, docs, and images) with customized labels, placeholders, and validation rules.
 - **Starter Templates**: Rapidly initialize forms from presets including **Feedback Survey**, **Contact Us**, **Event RSVP**, or start from a blank canvas.
 - **Submission Management & Alerts**: Collect visitor submissions into append-only flat-file JSON storage (`.submissions.json`). Authenticated Admins can inspect submissions in a responsive data table, delete individual entries, or clear all responses.
 - **Anti-Spam Defenses**: Built-in silent honeypot fields deceive automated spam bots without impeding real visitors, paired with timestamp token verification.
