@@ -423,7 +423,7 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
     // F. Optional Notifications (Email & Webhook)
     if (!empty($schema['notificationEmail']) && filter_var($schema['notificationEmail'], FILTER_VALIDATE_EMAIL)) {
         $formTitle = $schema['title'] ?? 'Form';
-        $subject = "[Qwiki Form] New Submission: " . $formTitle;
+        $subject = "New Submission: " . $formTitle;
 
         $body = "A new form response was submitted on {$timestamp}.\n\n";
         $body .= "Form: " . $formTitle . "\n";
