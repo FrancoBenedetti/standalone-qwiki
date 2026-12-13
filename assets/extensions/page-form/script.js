@@ -67,6 +67,10 @@ document.addEventListener('DOMContentLoaded', () => {
     // ------------------------------------------------------------------------
     // Helper: Field Builder Component
     // ------------------------------------------------------------------------
+    const DEFAULT_FILE_ACCEPT = '.pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg,.webp';
+    const MAX_FILE_BYTES = 10 * 1024 * 1024;
+    const MAX_TOTAL_BYTES = 15 * 1024 * 1024;
+
     function createFieldBuilder(containerEl, initialFields, onChangeCallback) {
         let fields = Array.isArray(initialFields) ? JSON.parse(JSON.stringify(initialFields)) : [];
 
@@ -84,7 +88,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 card.dataset.index = idx;
 
                 const hasOptions = ['select', 'radio', 'checkbox'].includes(f.type);
+                const isFile = f.type === 'file';
                 const optionsStr = Array.isArray(f.options) ? f.options.join(', ') : (f.options || '');
+                const maxFilesVal = parseInt(f.maxFiles || 2, 10) === 1 ? 1 : 2;
+                const acceptVal = f.accept || DEFAULT_FILE_ACCEPT;
 
                 card.innerHTML = `
                     <div class="form-field-header">
@@ -112,11 +119,12 @@ document.addEventListener('DOMContentLoaded', () => {
                                 <option value="tel" ${f.type === 'tel' ? 'selected' : ''}>Phone Number</option>
                                 <option value="number" ${f.type === 'number' ? 'selected' : ''}>Number</option>
                                 <option value="date" ${f.type === 'date' ? 'selected' : ''}>Date</option>
+                                <option value="file" ${f.type === 'file' ? 'selected' : ''}>File Upload (PDF, Docs, Images)</option>
                             </select>
                         </div>
                     </div>
                     <div class="form-field-controls" style="margin-top: 0.5rem;">
-                        <div>
+                        <div class="fld-placeholder-wrap" style="display: ${isFile ? 'none' : 'block'};">
                             <label style="font-size: 0.8rem; display:block; margin-bottom: 0.2rem;">Placeholder / Hint</label>
                             <input type="text" class="form-control fld-placeholder" value="${escapeHtml(f.placeholder || '')}" placeholder="Optional placeholder">
                         </div>
@@ -130,15 +138,32 @@ document.addEventListener('DOMContentLoaded', () => {
                         <label style="font-size: 0.8rem; display:block; margin-bottom: 0.2rem;">Options <span class="text-muted">(comma-separated)</span></label>
                         <input type="text" class="form-control fld-options" value="${escapeHtml(optionsStr)}" placeholder="e.g. Option 1, Option 2, Option 3">
                     </div>
+                    <div class="fld-file-wrap form-field-controls" style="margin-top: 0.5rem; display: ${isFile ? 'grid' : 'none'};">
+                        <div>
+                            <label style="font-size: 0.8rem; display:block; margin-bottom: 0.2rem;">Max Files</label>
+                            <select class="form-control fld-max-files">
+                                <option value="1" ${maxFilesVal === 1 ? 'selected' : ''}>1 file</option>
+                                <option value="2" ${maxFilesVal === 2 ? 'selected' : ''}>Up to 2 files</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label style="font-size: 0.8rem; display:block; margin-bottom: 0.2rem;">Allowed Extensions</label>
+                            <input type="text" class="form-control fld-accept" value="${escapeHtml(acceptVal)}" placeholder="${DEFAULT_FILE_ACCEPT}">
+                        </div>
+                    </div>
                 `;
 
                 // Event Listeners for controls
                 const labelInput = card.querySelector('.fld-label');
                 const typeSelect = card.querySelector('.fld-type');
+                const placeholderWrap = card.querySelector('.fld-placeholder-wrap');
                 const placeholderInput = card.querySelector('.fld-placeholder');
                 const requiredCheck = card.querySelector('.fld-required');
                 const optionsInput = card.querySelector('.fld-options');
                 const optionsWrap = card.querySelector('.fld-options-wrap');
+                const fileWrap = card.querySelector('.fld-file-wrap');
+                const maxFilesSelect = card.querySelector('.fld-max-files');
+                const acceptInput = card.querySelector('.fld-accept');
 
                 labelInput.addEventListener('input', () => {
                     f.label = labelInput.value.trim();
@@ -151,13 +176,36 @@ document.addEventListener('DOMContentLoaded', () => {
                 typeSelect.addEventListener('change', () => {
                     f.type = typeSelect.value;
                     const needsOpts = ['select', 'radio', 'checkbox'].includes(f.type);
+                    const nowFile = f.type === 'file';
                     optionsWrap.style.display = needsOpts ? 'block' : 'none';
+                    if (placeholderWrap) placeholderWrap.style.display = nowFile ? 'none' : 'block';
+                    if (fileWrap) fileWrap.style.display = nowFile ? 'grid' : 'none';
                     if (needsOpts && (!f.options || f.options.length === 0)) {
                         f.options = ['Option 1', 'Option 2'];
                         optionsInput.value = f.options.join(', ');
                     }
+                    if (nowFile) {
+                        f.maxFiles = parseInt(f.maxFiles || 2, 10) === 1 ? 1 : 2;
+                        f.accept = f.accept || DEFAULT_FILE_ACCEPT;
+                        if (maxFilesSelect) maxFilesSelect.value = String(f.maxFiles);
+                        if (acceptInput) acceptInput.value = f.accept;
+                    }
                     if (onChangeCallback) onChangeCallback(fields);
                 });
+
+                if (maxFilesSelect) {
+                    maxFilesSelect.addEventListener('change', () => {
+                        f.maxFiles = parseInt(maxFilesSelect.value, 10) === 1 ? 1 : 2;
+                        if (onChangeCallback) onChangeCallback(fields);
+                    });
+                }
+
+                if (acceptInput) {
+                    acceptInput.addEventListener('input', () => {
+                        f.accept = acceptInput.value.trim() || DEFAULT_FILE_ACCEPT;
+                        if (onChangeCallback) onChangeCallback(fields);
+                    });
+                }
 
                 placeholderInput.addEventListener('input', () => {
                     f.placeholder = placeholderInput.value;
@@ -331,6 +379,14 @@ document.addEventListener('DOMContentLoaded', () => {
             e.preventDefault();
             syncCreateSchema();
 
+            const hasFileField = builder.getFields().some(f => f.type === 'file');
+            const notifyVal = notifyEmailInput ? notifyEmailInput.value.trim() : '';
+            if (hasFileField && !notifyVal) {
+                if (!confirm('You added a File Upload field, but no Notification Email is set. Uploaded files are only delivered by email and are not stored on the server. Continue anyway?')) {
+                    return;
+                }
+            }
+
             const submitBtn = document.getElementById('btn-submit-create-form');
             if (submitBtn) {
                 submitBtn.disabled = true;
@@ -381,6 +437,42 @@ document.addEventListener('DOMContentLoaded', () => {
             // Client-side HTML5 validity check
             if (!renderedForm.checkValidity()) {
                 renderedForm.reportValidity();
+                return;
+            }
+
+            // Client-side file count & size check
+            const fileInputs = renderedForm.querySelectorAll('input[type="file"]');
+            let totalUploadBytes = 0;
+            for (const inp of fileInputs) {
+                const maxFiles = parseInt(inp.dataset.maxFiles || '2', 10);
+                if (inp.files && inp.files.length > maxFiles) {
+                    if (feedbackArea) {
+                        feedbackArea.style.display = 'block';
+                        feedbackArea.className = 'form-alert form-alert-danger';
+                        feedbackArea.innerHTML = `<span class="form-alert-icon">⚠️</span><div>You can upload at most ${maxFiles} file(s) for this field.</div>`;
+                    }
+                    return;
+                }
+                if (inp.files) {
+                    for (const file of inp.files) {
+                        if (file.size > MAX_FILE_BYTES) {
+                            if (feedbackArea) {
+                                feedbackArea.style.display = 'block';
+                                feedbackArea.className = 'form-alert form-alert-danger';
+                                feedbackArea.innerHTML = `<span class="form-alert-icon">⚠️</span><div>File "${escapeHtml(file.name)}" exceeds the 10 MB per-file limit.</div>`;
+                            }
+                            return;
+                        }
+                        totalUploadBytes += file.size;
+                    }
+                }
+            }
+            if (totalUploadBytes > MAX_TOTAL_BYTES) {
+                if (feedbackArea) {
+                    feedbackArea.style.display = 'block';
+                    feedbackArea.className = 'form-alert form-alert-danger';
+                    feedbackArea.innerHTML = `<span class="form-alert-icon">⚠️</span><div>Total uploaded attachments exceed the 15 MB limit.</div>`;
+                }
                 return;
             }
 
@@ -704,6 +796,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (editForm) {
             editForm.addEventListener('submit', (e) => {
                 e.preventDefault();
+
+                const hasFileField = activeEditorFields.some(f => f.type === 'file');
+                const notifyVal = notifyEmailInput ? notifyEmailInput.value.trim() : '';
+                if (hasFileField && !notifyVal) {
+                    if (!confirm('You added a File Upload field, but no Notification Email is set. Uploaded files are only delivered by email and are not stored on the server. Continue anyway?')) {
+                        return;
+                    }
+                }
 
                 const saveBtn = document.getElementById('btn-save-edit-schema');
                 if (saveBtn) {

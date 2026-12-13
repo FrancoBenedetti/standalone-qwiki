@@ -178,6 +178,23 @@
     line-height: 1.4;
 }
 
+.form-page-container input.form-file-input {
+    padding: 0.55rem 0.75rem;
+    border-style: dashed;
+    cursor: pointer;
+}
+
+.form-page-container input.form-file-input::file-selector-button {
+    margin-right: 0.75rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: 6px;
+    border: 1px solid var(--form-border);
+    background: var(--form-bg, #f8fafc);
+    color: var(--form-text);
+    font-weight: 500;
+    cursor: pointer;
+}
+
 .form-page-container input.form-control,
 .form-page-container select.form-control,
 .form-page-container textarea.form-control,
