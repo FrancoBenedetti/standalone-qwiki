@@ -86,6 +86,73 @@ if (!function_exists('form_update_chapter_title')) {
     }
 }
 
+if (!function_exists('form_authorize_file')) {
+    function form_authorize_file(string $baseDir, string $file): array {
+        $trimmed = trim($file);
+        $canonical = Navigation::normalizeRelPath($trimmed);
+        $abs = Config::safePath($baseDir, $trimmed);
+        $realBase = realpath($baseDir);
+        if ($abs && $realBase) {
+            $normAbs = str_replace('\\', '/', $abs);
+            $normBase = rtrim(str_replace('\\', '/', $realBase), '/');
+            if (strpos($normAbs, $normBase . '/') === 0) {
+                $canonical = substr($normAbs, strlen($normBase) + 1);
+            }
+        }
+        $cfg = Config::load();
+        $books = $cfg['books'] ?? [];
+        if (!Auth::isAdmin() && (Navigation::isNodeAdminOnly($books, $trimmed) || Navigation::isNodeAdminOnly($books, $canonical))) {
+            return ['allowed' => false, 'error' => 'Unauthorized', 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => null];
+        }
+        $chapter = Navigation::findChapterByIdentifier($books, $canonical) ?: Navigation::findChapterByIdentifier($books, $trimmed);
+        if ($chapter && !Navigation::isChapterVisibleForStatus($chapter, Auth::isAdmin(), Auth::canViewDrafts(), Auth::canViewArchived())) {
+            return ['allowed' => false, 'error' => 'Unauthorized', 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => $chapter];
+        }
+        return ['allowed' => true, 'canonicalFile' => $canonical, 'config' => $cfg, 'chapter' => $chapter];
+    }
+}
+
+if (!function_exists('form_extract_uploaded_files')) {
+    /**
+     * Normalize $_FILES['fields'][$fieldId] into a flat list of file entries.
+     */
+    function form_extract_uploaded_files(string $fieldId): array {
+        if (empty($_FILES['fields']) || !is_array($_FILES['fields']['name'] ?? null)) {
+            return [];
+        }
+        $names = $_FILES['fields']['name'][$fieldId] ?? null;
+        if ($names === null) {
+            return [];
+        }
+        $types = $_FILES['fields']['type'][$fieldId] ?? [];
+        $tmps  = $_FILES['fields']['tmp_name'][$fieldId] ?? [];
+        $errs  = $_FILES['fields']['error'][$fieldId] ?? [];
+        $sizes = $_FILES['fields']['size'][$fieldId] ?? [];
+
+        if (!is_array($names)) {
+            return [[
+                'name'     => (string)$names,
+                'type'     => (string)$types,
+                'tmp_name' => (string)$tmps,
+                'error'    => (int)$errs,
+                'size'     => (int)$sizes,
+            ]];
+        }
+
+        $out = [];
+        foreach ($names as $idx => $name) {
+            $out[] = [
+                'name'     => (string)$name,
+                'type'     => (string)($types[$idx] ?? ''),
+                'tmp_name' => (string)($tmps[$idx] ?? ''),
+                'error'    => (int)($errs[$idx] ?? UPLOAD_ERR_NO_FILE),
+                'size'     => (int)($sizes[$idx] ?? 0),
+            ];
+        }
+        return $out;
+    }
+}
+
 // --------------------------------------------------------------------------
 // 1. PUBLIC / VIEWER ACTION: Submit Form Response
 // --------------------------------------------------------------------------
@@ -123,6 +190,21 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
 
     // B. Anti-spam Timestamp Token Verification
     $config = Config::load();
+    $formAuth = form_authorize_file($baseDir, $file);
+    if (!Auth::isAdmin() && Navigation::isNodeAdminOnly($config['books'] ?? [], $formAuth['canonicalFile'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
+    if (!empty($formAuth['chapter']) && strtolower(trim((string)($formAuth['chapter']['status'] ?? Navigation::DEFAULT_STATUS))) === 'archived' && !Auth::canViewArchived()) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $secret = $config['adminPasswordHash'] ?? 'qwiki-form-token';
     if (!empty($token)) {
         $tokenParts = explode('.', $token);
@@ -150,12 +232,117 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
     // D. Validation against field definitions
     $schemaFields = $schema['fields'] ?? [];
     $sanitized = [];
+    $attachments = [];
+    $totalAttachmentBytes = 0;
+    $maxPerFileBytes = 10 * 1024 * 1024;
+    $maxTotalAttachmentBytes = 15 * 1024 * 1024;
+    $blockedExts = ['php', 'phtml', 'phar', 'exe', 'sh', 'bat', 'cmd', 'js', 'vbs', 'msi', 'dll'];
+    $defaultAllowedExts = ['pdf', 'doc', 'docx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'];
 
     foreach ($schemaFields as $sf) {
         $fId = $sf['id'] ?? '';
         $fLabel = $sf['label'] ?? $fId;
         $fReq = !empty($sf['required']);
         $fType = $sf['type'] ?? 'text';
+
+        if ($fType === 'file') {
+            $rawUploads = form_extract_uploaded_files($fId);
+            $activeUploads = [];
+            foreach ($rawUploads as $up) {
+                if ($up['error'] === UPLOAD_ERR_NO_FILE) {
+                    continue;
+                }
+                $activeUploads[] = $up;
+            }
+
+            if ($fReq && empty($activeUploads)) {
+                echo json_encode(['success' => false, 'error' => "Please attach a file for: {$fLabel}"]);
+                return;
+            }
+
+            $maxFiles = max(1, min(10, (int)($sf['maxFiles'] ?? 2)));
+            if (count($activeUploads) > $maxFiles) {
+                echo json_encode(['success' => false, 'error' => "You can upload at most {$maxFiles} file(s) for: {$fLabel}"]);
+                return;
+            }
+
+            $acceptRaw = trim((string)($sf['accept'] ?? ''));
+            $allowedExts = [];
+            if ($acceptRaw !== '') {
+                foreach (explode(',', $acceptRaw) as $tok) {
+                    $ext = strtolower(ltrim(trim($tok), '.'));
+                    if ($ext !== '' && preg_match('/^[a-z0-9]+$/', $ext) && !in_array($ext, $blockedExts, true)) {
+                        $allowedExts[] = $ext;
+                    }
+                }
+            }
+            if (empty($allowedExts)) {
+                $allowedExts = $defaultAllowedExts;
+            }
+
+            $uploadedNames = [];
+            foreach ($activeUploads as $up) {
+                if ($up['error'] !== UPLOAD_ERR_OK) {
+                    $errHint = ($up['error'] === UPLOAD_ERR_INI_SIZE || $up['error'] === UPLOAD_ERR_FORM_SIZE)
+                        ? 'File exceeds server upload size limit'
+                        : 'File upload failed (error code ' . $up['error'] . ')';
+                    echo json_encode(['success' => false, 'error' => "{$fLabel}: {$errHint}"]);
+                    return;
+                }
+
+                if ($up['size'] > $maxPerFileBytes) {
+                    echo json_encode(['success' => false, 'error' => "File exceeds the 10 MB per-file limit for: {$fLabel}"]);
+                    return;
+                }
+                $totalAttachmentBytes += $up['size'];
+                if ($totalAttachmentBytes > $maxTotalAttachmentBytes) {
+                    echo json_encode(['success' => false, 'error' => "Total uploaded attachments exceed the 15 MB limit."]);
+                    return;
+                }
+
+                $tmpPath = $up['tmp_name'];
+                if ($tmpPath === '' || !is_file($tmpPath) || !is_readable($tmpPath)) {
+                    echo json_encode(['success' => false, 'error' => "Uploaded file could not be read for: {$fLabel}"]);
+                    return;
+                }
+
+                $safeName = str_replace(["\r", "\n", '"', "\0"], '', $up['name']);
+                $safeName = basename(str_replace('\\', '/', $safeName));
+                $safeName = preg_replace('/[\x00-\x1F\x7F]/', '', $safeName);
+                if ($safeName === '' || $safeName === '.' || $safeName === '..') {
+                    echo json_encode(['success' => false, 'error' => "Invalid filename for: {$fLabel}"]);
+                    return;
+                }
+
+                $ext = strtolower(pathinfo($safeName, PATHINFO_EXTENSION));
+                if ($ext === '' || in_array($ext, $blockedExts, true) || !in_array($ext, $allowedExts, true)) {
+                    echo json_encode(['success' => false, 'error' => "File type '.{$ext}' is not allowed for: {$fLabel}"]);
+                    return;
+                }
+
+                $mime = $up['type'] ?: 'application/octet-stream';
+                if (function_exists('finfo_open')) {
+                    $finfo = @finfo_open(FILEINFO_MIME_TYPE);
+                    if ($finfo) {
+                        $detected = @finfo_file($finfo, $tmpPath);
+                        @finfo_close($finfo);
+                        if (is_string($detected) && $detected !== '') {
+                            $mime = $detected;
+                        }
+                    }
+                }
+
+                $uploadedNames[] = $safeName;
+                $attachments[] = [
+                    'path' => $tmpPath,
+                    'name' => $safeName,
+                    'mime' => $mime,
+                ];
+            }
+
+            $sanitized[$fId] = implode(', ', $uploadedNames);
+            continue;
+        }
 
         $val = $fieldsData[$fId] ?? null;
 
@@ -249,7 +436,7 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
             }
         }
 
-        $mailRes = Mailer::send($schema['notificationEmail'], $subject, $body, $customHeaders);
+        $mailRes = Mailer::send($schema['notificationEmail'], $subject, $body, $customHeaders, $attachments);
         if (empty($mailRes['success'])) {
             $errMsg = $mailRes['error'] ?? 'Unknown mail dispatch error.';
             error_log("Qwiki Form: Unable to dispatch notification email to {$schema['notificationEmail']}: {$errMsg}");
@@ -282,9 +469,9 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
 }
 
 // --------------------------------------------------------------------------
-// 2. ADMIN ONLY ACTIONS
+// 2. CONTENT EDITOR ACTIONS
 // --------------------------------------------------------------------------
-if (!Auth::isAdmin()) {
+if (!Auth::canEditContent()) {
     echo json_encode(['success' => false, 'error' => 'Unauthorized']);
     return;
 }
@@ -306,6 +493,13 @@ if ($action === 'create_form' || $action === 'ext_form_create') {
     }
 
     $config = Config::load();
+    if (!Auth::isAdmin() && !empty($bookId) && Navigation::isNodeAdminOnly($config['books'] ?? [], $bookId)) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $targetFolder = $bookId;
     foreach ($config['books'] as $b) {
         $resolved = form_find_target_folder($b, $bookId);
@@ -385,6 +579,9 @@ if ($action === 'create_form' || $action === 'ext_form_create') {
         'type' => 'form',
         'file' => $filePath
     ];
+    if (!Auth::canPublish()) {
+        $chapterData['status'] = 'draft';
+    }
     Navigation::ensureDocId($chapterData);
 
     $inserted = false;
@@ -427,13 +624,23 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
         return;
     }
 
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
+    $canonicalFile = $authCheck['canonicalFile'];
+
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath) || !preg_match('/\.form\.json$/i', $absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'Form document not found']);
         return;
     }
 
-    if (Config::isChapterProtected($file)) {
+    if (Config::isChapterProtected($canonicalFile, $authCheck['config']['books'] ?? [])) {
         echo json_encode(['success' => false, 'error' => 'This document is protected and cannot be edited.']);
         return;
     }
@@ -441,7 +648,7 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
     $actor = Auth::getCurrentUser()['username'] ?? 'admin';
     $tabId = trim($_POST['tab_id'] ?? '');
     if (!empty($tabId)) {
-        $lockCheck = LockManager::verifyOrRejectSave($file, $tabId, $actor);
+        $lockCheck = LockManager::verifyOrRejectSave($canonicalFile, $tabId, $actor);
         if (empty($lockCheck['allowed'])) {
             echo json_encode(['success' => false, 'error' => $lockCheck['error'] ?? 'Document is locked by another editor.']);
             return;
@@ -455,12 +662,12 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
     }
 
     $config = Config::load();
-    $slug = basename($file, '.form.json');
+    $slug = basename($canonicalFile, '.form.json');
     $targetChapter = null;
     $docIdAdded = false;
-    $findFormChapter = function(&$nodes) use (&$findFormChapter, $file, &$targetChapter, &$docIdAdded) {
+    $findFormChapter = function(&$nodes) use (&$findFormChapter, $canonicalFile, &$targetChapter, &$docIdAdded) {
         foreach ($nodes as &$node) {
-            if (($node['file'] ?? '') === $file) {
+            if (!empty($node['file']) && Navigation::normalizeRelPath((string)$node['file']) === $canonicalFile) {
                 if (empty($node['docId'])) {
                     Navigation::ensureDocId($node);
                     $docIdAdded = true;
@@ -476,7 +683,7 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
     };
     $findFormChapter($config['books']);
     if (!$targetChapter) {
-        $targetChapter = ['slug' => $slug, 'file' => $file, 'type' => 'form'];
+        $targetChapter = ['slug' => $slug, 'file' => $canonicalFile, 'type' => 'form'];
         Navigation::ensureDocId($targetChapter);
     }
 
@@ -484,8 +691,8 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
     $saveRes = DocumentService::replaceContent($targetChapter, $absolutePath, [
         'content' => $jsonStr,
         'oldAbsFile' => $absolutePath,
-        'oldRelFile' => $file,
-        'newRelFile' => $file,
+        'oldRelFile' => $canonicalFile,
+        'newRelFile' => $canonicalFile,
         'source' => 'ui_form_save',
         'actor' => $actor,
         'event' => 'doc_saved',
@@ -516,6 +723,14 @@ if ($action === 'save_form_schema' || $action === 'ext_form_save_schema') {
 // Action: Get Form Schema
 if ($action === 'get_form_schema' || $action === 'ext_form_get_schema') {
     $file = trim($_POST['file'] ?? $_GET['file'] ?? '');
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -530,6 +745,14 @@ if ($action === 'get_form_schema' || $action === 'ext_form_get_schema') {
 // Action: Get Submissions
 if ($action === 'get_form_submissions' || $action === 'ext_form_get_submissions') {
     $file = trim($_POST['file'] ?? $_GET['file'] ?? '');
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -566,6 +789,15 @@ if ($action === 'delete_form_submission' || $action === 'ext_form_delete_submiss
     $file = trim($_POST['file'] ?? '');
     $subId = trim($_POST['id'] ?? '');
 
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
+
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -598,6 +830,14 @@ if ($action === 'delete_form_submission' || $action === 'ext_form_delete_submiss
 // Action: Clear All Submissions
 if ($action === 'clear_form_submissions' || $action === 'ext_form_clear_submissions') {
     $file = trim($_POST['file'] ?? '');
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         echo json_encode(['success' => false, 'error' => 'File not found']);
@@ -614,6 +854,14 @@ if ($action === 'clear_form_submissions' || $action === 'ext_form_clear_submissi
 // Action: Export Submissions to CSV
 if ($action === 'export_form_csv' || $action === 'ext_form_export_csv') {
     $file = trim($_GET['file'] ?? $_POST['file'] ?? '');
+    $authCheck = form_authorize_file($baseDir, $file);
+    if (empty($authCheck['allowed'])) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode(['success' => false, 'error' => 'Unauthorized']);
+        return;
+    }
     $absolutePath = Config::safePath($baseDir, $file);
     if (!$absolutePath || !file_exists($absolutePath)) {
         http_response_code(404);
