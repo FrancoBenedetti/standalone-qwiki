@@ -148,24 +148,7 @@ $fields = $schema['fields'] ?? [];
                                             <input type="checkbox" name="fields[<?= $fId ?>]" value="1" <?= $fReq ? 'required' : '' ?>>
                                             <span><?= $fLabel ?></span>
                                         </label>
-                                    <?php elseif ($fType === 'file'):
-                                $fMaxFiles = max(1, min(10, (int)($f['maxFiles'] ?? 2)));
-                                $fAccept = trim((string)($f['accept'] ?? '.pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg,.webp'));
-                                if ($fAccept === '') {
-                                    $fAccept = '.pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg,.webp';
-                                }
-                            ?>
-                                <input type="file" name="fields[<?= $fId ?>][]" id="fld-<?= $fId ?>"
-                                       class="form-control form-file-input"
-                                       accept="<?= htmlspecialchars($fAccept) ?>"
-                                       data-max-files="<?= $fMaxFiles ?>"
-                                       <?= $fMaxFiles > 1 ? 'multiple' : '' ?>
-                                       <?= $fReq ? 'required' : '' ?>>
-                                <div class="form-help-text">
-                                    Max <?= $fMaxFiles ?> <?= $fMaxFiles === 1 ? 'file' : 'files' ?> (10 MB per file, 15 MB total). Allowed: <?= htmlspecialchars($fAccept) ?>
-                                </div>
-
-                            <?php else: ?>
+                                    <?php else: ?>
                                         <?php foreach ($fOptions as $opt): 
                                             $optVal = htmlspecialchars($opt);
                                         ?>
@@ -191,7 +174,7 @@ $fields = $schema['fields'] ?? [];
                                        <?= $fMaxFiles > 1 ? 'multiple' : '' ?>
                                        <?= $fReq ? 'required' : '' ?>>
                                 <div class="form-help-text">
-                                    Max <?= $fMaxFiles ?> <?= $fMaxFiles === 1 ? 'file' : 'files' ?> (10 MB per file, 15 MB total). Allowed: <?= htmlspecialchars($fAccept) ?>
+                                    <?= htmlspecialchars(__('ext_form.file_upload_hint', 'Max {max} file(s) (10 MB per file, 15 MB total). Allowed: {accept}', ['max' => $fMaxFiles, 'accept' => $fAccept])) ?>
                                 </div>
 
                             <?php else: ?>

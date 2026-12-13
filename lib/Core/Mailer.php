@@ -54,7 +54,7 @@ class Mailer {
                 continue;
             }
             $rawName = (string)($att['name'] ?? basename($path));
-            $cleanName = str_replace(["\r", "\n", '"', "\\", "\0"], '', $rawName);
+            $cleanName = str_replace(["\r", "\n", '"', "\0"], '', $rawName);
             $cleanName = basename(str_replace('\\', '/', $cleanName));
             $cleanName = preg_replace('/[\x00-\x1F\x7F]/', '', $cleanName);
             if ($cleanName === '' || $cleanName === '.' || $cleanName === '..') {
@@ -64,7 +64,7 @@ class Mailer {
             $rawMime = (string)($att['mime'] ?? 'application/octet-stream');
             $cleanMime = preg_split('/[\r\n;]/', $rawMime)[0];
             $cleanMime = trim(preg_replace('/[^a-zA-Z0-9.+\-\/]/', '', $cleanMime));
-            if ($cleanMime === '' || strpos($cleanMime, '/') === false) {
+            if (!preg_match('/^[a-z0-9][a-z0-9.+\-]*\/[a-z0-9][a-z0-9.+\-]*$/i', $cleanMime)) {
                 $cleanMime = 'application/octet-stream';
             }
 

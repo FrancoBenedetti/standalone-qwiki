@@ -189,7 +189,7 @@
     padding: 0.35rem 0.75rem;
     border-radius: 6px;
     border: 1px solid var(--form-border);
-    background: var(--form-bg, #f8fafc);
+    background: var(--form-surface);
     color: var(--form-text);
     font-weight: 500;
     cursor: pointer;

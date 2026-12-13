@@ -69,6 +69,15 @@ assertMailerTest(
     strpos($body, 'Content-Disposition: attachment; filename="evilname.pdf"') !== false,
     'Attachment filename strips path traversal, quotes, and CR/LF'
 );
+
+// 2b. Windows backslash path in filename extracts basename
+$winMulti = Mailer::buildMultipartPayload('Win path', [
+    ['path' => $tmpFile, 'name' => 'C:\\Users\\Client\\spec.pdf', 'mime' => 'application/pdf']
+]);
+assertMailerTest(
+    strpos($winMulti['body'] ?? '', 'Content-Disposition: attachment; filename="spec.pdf"') !== false,
+    'Windows backslash filename extracts clean basename'
+);
 assertMailerTest(
     strpos($body, 'Content-Type: application/pdf') !== false
         && strpos($body, 'X-Injected') === false,

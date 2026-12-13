@@ -303,6 +303,7 @@
     "ext_form.edit_design_title": "Wysig Vormontwerp & Instellings",
     "ext_form.edit_form": "Wysig Vorm",
     "ext_form.export_csv": "Voer CSV Uit",
+    "ext_form.file_upload_hint": "Maks {max} lêer(s) (10 MB per lêer, 15 MB totaal). Toegelaat: {accept}",
     "ext_form.export_csv_title": "Laai alle indienings as CSV-sigblad af",
     "ext_form.fields_label": "Vormvelde",
     "ext_form.login_required_desc": "Jy moet aangemeld wees om hierdie vorm in te dien. Meld asseblief aan met die knoppie in die boonste kieslys.",

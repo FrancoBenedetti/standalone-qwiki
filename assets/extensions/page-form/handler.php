@@ -141,12 +141,15 @@ if (!function_exists('form_extract_uploaded_files')) {
 
         $out = [];
         foreach ($names as $idx => $name) {
+            if (!is_scalar($name)) {
+                continue;
+            }
             $out[] = [
                 'name'     => (string)$name,
-                'type'     => (string)($types[$idx] ?? ''),
-                'tmp_name' => (string)($tmps[$idx] ?? ''),
-                'error'    => (int)($errs[$idx] ?? UPLOAD_ERR_NO_FILE),
-                'size'     => (int)($sizes[$idx] ?? 0),
+                'type'     => is_scalar($types[$idx] ?? '') ? (string)($types[$idx] ?? '') : '',
+                'tmp_name' => is_scalar($tmps[$idx] ?? '') ? (string)($tmps[$idx] ?? '') : '',
+                'error'    => is_scalar($errs[$idx] ?? UPLOAD_ERR_NO_FILE) ? (int)($errs[$idx] ?? UPLOAD_ERR_NO_FILE) : UPLOAD_ERR_NO_FILE,
+                'size'     => is_scalar($sizes[$idx] ?? 0) ? (int)($sizes[$idx] ?? 0) : 0,
             ];
         }
         return $out;
@@ -236,7 +239,13 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
     $totalAttachmentBytes = 0;
     $maxPerFileBytes = 10 * 1024 * 1024;
     $maxTotalAttachmentBytes = 15 * 1024 * 1024;
-    $blockedExts = ['php', 'phtml', 'phar', 'exe', 'sh', 'bat', 'cmd', 'js', 'vbs', 'msi', 'dll'];
+    $blockedExts = ['php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'phar', 'exe', 'sh', 'bat', 'cmd', 'js', 'vbs', 'msi', 'dll', 'ps1', 'scr', 'jar', 'hta', 'svg', 'html', 'htm', 'xhtml'];
+    $blockedMimes = [
+        'application/x-executable', 'application/x-dosexec', 'application/x-sharedlib',
+        'application/x-mach-binary', 'text/x-php', 'application/x-httpd-php',
+        'text/html', 'image/svg+xml', 'application/javascript', 'text/javascript',
+        'application/x-sh', 'application/x-shellscript'
+    ];
     $defaultAllowedExts = ['pdf', 'doc', 'docx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'webp'];
 
     foreach ($schemaFields as $sf) {
@@ -290,19 +299,20 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
                     return;
                 }
 
-                if ($up['size'] > $maxPerFileBytes) {
-                    echo json_encode(['success' => false, 'error' => "File exceeds the 10 MB per-file limit for: {$fLabel}"]);
-                    return;
-                }
-                $totalAttachmentBytes += $up['size'];
-                if ($totalAttachmentBytes > $maxTotalAttachmentBytes) {
-                    echo json_encode(['success' => false, 'error' => "Total uploaded attachments exceed the 15 MB limit."]);
-                    return;
-                }
-
                 $tmpPath = $up['tmp_name'];
                 if ($tmpPath === '' || !is_file($tmpPath) || !is_readable($tmpPath)) {
                     echo json_encode(['success' => false, 'error' => "Uploaded file could not be read for: {$fLabel}"]);
+                    return;
+                }
+
+                $actualSize = max((int)$up['size'], (int)@filesize($tmpPath));
+                if ($actualSize > $maxPerFileBytes) {
+                    echo json_encode(['success' => false, 'error' => "File exceeds the 10 MB per-file limit for: {$fLabel}"]);
+                    return;
+                }
+                $totalAttachmentBytes += $actualSize;
+                if ($totalAttachmentBytes > $maxTotalAttachmentBytes) {
+                    echo json_encode(['success' => false, 'error' => "Total uploaded attachments exceed the 15 MB limit."]);
                     return;
                 }
 
@@ -327,6 +337,19 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
                         $detected = @finfo_file($finfo, $tmpPath);
                         @finfo_close($finfo);
                         if (is_string($detected) && $detected !== '') {
+                            $detectedLower = strtolower(trim($detected));
+                            if (in_array($detectedLower, $blockedMimes, true)) {
+                                echo json_encode(['success' => false, 'error' => "Uploaded file content ({$detectedLower}) is not allowed for: {$fLabel}"]);
+                                return;
+                            }
+                            if ($ext === 'pdf' && $detectedLower !== 'application/pdf') {
+                                echo json_encode(['success' => false, 'error' => "Uploaded .pdf file content does not match PDF format for: {$fLabel}"]);
+                                return;
+                            }
+                            if (in_array($ext, ['png', 'jpg', 'jpeg', 'webp'], true) && strpos($detectedLower, 'image/') !== 0) {
+                                echo json_encode(['success' => false, 'error' => "Uploaded image file content does not match image format for: {$fLabel}"]);
+                                return;
+                            }
                             $mime = $detected;
                         }
                     }
@@ -441,6 +464,8 @@ if ($action === 'submit_form' || $action === 'ext_form_submit') {
             $errMsg = $mailRes['error'] ?? 'Unknown mail dispatch error.';
             error_log("Qwiki Form: Unable to dispatch notification email to {$schema['notificationEmail']}: {$errMsg}");
         }
+    } elseif (!empty($attachments)) {
+        error_log("Qwiki Form: Form '{$file}' received " . count($attachments) . " uploaded file(s), but no valid notificationEmail is configured to receive attachments.");
     }
 
     if (!empty($schema['webhookUrl']) && preg_match('#^https?://#i', $schema['webhookUrl'])) {

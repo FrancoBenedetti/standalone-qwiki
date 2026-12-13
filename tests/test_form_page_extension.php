@@ -431,6 +431,27 @@ $extManager->handleAction('ext_form_submit', $_POST);
 $outOversize = json_decode(ob_get_clean(), true);
 assertTest(($outOversize['success'] ?? true) === false, 'Oversized file (> 10 MB) is rejected');
 
+// 9e2. Disguised PHP script named .pdf is rejected by finfo MIME check
+$tmpDisguised = tempnam(sys_get_temp_dir(), 'qwiki_bad_pdf_');
+file_put_contents($tmpDisguised, "<?php echo 'evil'; ?>\n");
+$subCountBefore = count(file(preg_replace('/\.form\.json$/i', '.submissions.json', $createdFile), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES));
+$_FILES = [
+    'fields' => [
+        'name' => ['docs' => ['disguised.pdf']],
+        'type' => ['docs' => ['application/pdf']],
+        'tmp_name' => ['docs' => [$tmpDisguised]],
+        'error' => ['docs' => [UPLOAD_ERR_OK]],
+        'size' => ['docs' => [filesize($tmpDisguised)]],
+    ]
+];
+ob_start();
+$extManager->handleAction('ext_form_submit', $_POST);
+$outDisguised = json_decode(ob_get_clean(), true);
+$subCountAfter = count(file(preg_replace('/\.form\.json$/i', '.submissions.json', $createdFile), FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES));
+assertTest(($outDisguised['success'] ?? true) === false, 'Disguised PHP file named .pdf is rejected');
+assertTest($subCountAfter === $subCountBefore, 'Rejected upload does not append to submissions.json');
+@unlink($tmpDisguised);
+
 // 9f. Required file field with no file fails
 $updatedSchema['fields'][count($updatedSchema['fields']) - 1]['required'] = true;
 $_POST = [

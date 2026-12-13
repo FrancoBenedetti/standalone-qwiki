@@ -303,6 +303,7 @@
     "ext_form.edit_design_title": "Modifica struttura e impostazioni del modulo",
     "ext_form.edit_form": "Modifica modulo",
     "ext_form.export_csv": "Esporta CSV",
+    "ext_form.file_upload_hint": "Max {max} file (10 MB per file, 15 MB totali). Consentiti: {accept}",
     "ext_form.export_csv_title": "Scarica tutti gli invii come foglio di calcolo CSV",
     "ext_form.fields_label": "Campi del modulo",
     "ext_form.login_required_desc": "Devi effettuare l'accesso per inviare questo modulo. Accedi utilizzando il pulsante nel menu in alto.",
