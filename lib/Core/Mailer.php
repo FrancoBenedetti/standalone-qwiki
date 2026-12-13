@@ -13,9 +13,10 @@ class Mailer {
      * @param string $subject Email subject
      * @param string $body Plain text body
      * @param array $headers Optional custom headers
+     * @param array $attachments Optional list of ['path' => string, 'name' => string, 'mime' => string]
      * @return array ['success' => bool, 'error' => string|null]
      */
-    public static function send(string $to, string $subject, string $body, array $headers = []): array {
+    public static function send(string $to, string $subject, string $body, array $headers = [], array $attachments = []): array {
         $to = trim($to);
         if (empty($to) || !filter_var($to, FILTER_VALIDATE_EMAIL)) {
             return ['success' => false, 'error' => 'Invalid recipient email address.'];
@@ -25,32 +26,114 @@ class Mailer {
         $smtp = $config['smtp'] ?? [];
 
         if (!empty($smtp['enabled']) && !empty($smtp['host'])) {
-            return self::sendSmtp($to, $subject, $body, $smtp, $headers);
+            return self::sendSmtp($to, $subject, $body, $smtp, $headers, $attachments);
         }
 
-        return self::sendPhpMail($to, $subject, $body, $smtp, $headers);
+        return self::sendPhpMail($to, $subject, $body, $smtp, $headers, $attachments);
+    }
+
+    /**
+     * Build a plain-text or multipart/mixed MIME payload when attachments are present.
+     *
+     * @param string $body Plain text body
+     * @param array $attachments List of ['path' => string, 'name' => string, 'mime' => string]
+     * @return array ['contentType' => string, 'transferEncoding' => string, 'body' => string]
+     */
+    public static function buildMultipartPayload(string $body, array $attachments): array {
+        $validAttachments = [];
+        foreach ($attachments as $att) {
+            if (!is_array($att)) {
+                continue;
+            }
+            $path = (string)($att['path'] ?? '');
+            if ($path === '' || !is_file($path) || !is_readable($path)) {
+                continue;
+            }
+            $rawData = @file_get_contents($path);
+            if ($rawData === false) {
+                continue;
+            }
+            $rawName = (string)($att['name'] ?? basename($path));
+            $cleanName = str_replace(["\r", "\n", '"', "\\", "\0"], '', $rawName);
+            $cleanName = basename(str_replace('\\', '/', $cleanName));
+            $cleanName = preg_replace('/[\x00-\x1F\x7F]/', '', $cleanName);
+            if ($cleanName === '' || $cleanName === '.' || $cleanName === '..') {
+                $cleanName = 'attachment.bin';
+            }
+
+            $rawMime = (string)($att['mime'] ?? 'application/octet-stream');
+            $cleanMime = preg_split('/[\r\n;]/', $rawMime)[0];
+            $cleanMime = trim(preg_replace('/[^a-zA-Z0-9.+\-\/]/', '', $cleanMime));
+            if ($cleanMime === '' || strpos($cleanMime, '/') === false) {
+                $cleanMime = 'application/octet-stream';
+            }
+
+            $validAttachments[] = [
+                'name' => $cleanName,
+                'mime' => $cleanMime,
+                'data' => $rawData,
+            ];
+        }
+
+        if (empty($validAttachments)) {
+            return [
+                'contentType'      => 'text/plain; charset=UTF-8',
+                'transferEncoding' => '8bit',
+                'body'             => $body,
+            ];
+        }
+
+        $boundary = '==Qwiki_Mixed_' . bin2hex(random_bytes(12));
+        $eol = "\r\n";
+
+        $parts = [];
+        $parts[] = '--' . $boundary . $eol
+            . 'Content-Type: text/plain; charset=UTF-8' . $eol
+            . 'Content-Transfer-Encoding: 8bit' . $eol . $eol
+            . str_replace(["\r\n", "\r", "\n"], $eol, $body) . $eol;
+
+        foreach ($validAttachments as $att) {
+            $encoded = chunk_split(base64_encode($att['data']), 76, $eol);
+            $parts[] = '--' . $boundary . $eol
+                . 'Content-Type: ' . $att['mime'] . '; name="' . $att['name'] . '"' . $eol
+                . 'Content-Transfer-Encoding: base64' . $eol
+                . 'Content-Disposition: attachment; filename="' . $att['name'] . '"' . $eol . $eol
+                . $encoded;
+        }
+
+        $parts[] = '--' . $boundary . '--' . $eol;
+
+        return [
+            'contentType'      => 'multipart/mixed; boundary="' . $boundary . '"',
+            'transferEncoding' => '',
+            'body'             => implode('', $parts),
+        ];
     }
 
     /**
      * Send email via native PHP mail() with envelope sender alignment.
      */
-    public static function sendPhpMail(string $to, string $subject, string $body, array $smtpConfig = [], array $customHeaders = []): array {
+    public static function sendPhpMail(string $to, string $subject, string $body, array $smtpConfig = [], array $customHeaders = [], array $attachments = []): array {
         $fromEmail = !empty($smtpConfig['fromEmail']) ? trim($smtpConfig['fromEmail']) : self::getDefaultFromEmail();
         $fromName  = !empty($smtpConfig['fromName']) ? trim($smtpConfig['fromName']) : 'Standalone Qwiki';
+        $payload   = self::buildMultipartPayload($body, $attachments);
 
         $defaults = [
-            'From'                      => self::formatAddress($fromEmail, $fromName),
-            'Reply-To'                  => "<{$fromEmail}>",
-            'MIME-Version'              => '1.0',
-            'Content-Type'              => 'text/plain; charset=UTF-8',
-            'Content-Transfer-Encoding' => '8bit',
-            'X-Mailer'                  => 'Standalone Qwiki Mailer',
+            'From'         => self::formatAddress($fromEmail, $fromName),
+            'Reply-To'     => "<{$fromEmail}>",
+            'MIME-Version' => '1.0',
+            'Content-Type' => $payload['contentType'],
+            'X-Mailer'     => 'Standalone Qwiki Mailer',
         ];
+        if ($payload['transferEncoding'] !== '') {
+            $defaults['Content-Transfer-Encoding'] = $payload['transferEncoding'];
+        }
 
         $headerLines = self::buildHeaderLines($defaults, $customHeaders);
         // PHP mail() adds the header/body separator itself; do not append a trailing newline.
         $headersStr = implode(PHP_EOL, $headerLines);
         $encodedSubject = self::encodeSubject($subject);
+        $body = $payload['body'];
 
         $envelopeSender = self::extractEmailFromHeader(
             $customHeaders['From'] ?? $customHeaders['from'] ?? '',
@@ -96,7 +179,7 @@ class Mailer {
     /**
      * Send email via pure PHP socket SMTP client.
      */
-    public static function sendSmtp(string $to, string $subject, string $body, array $smtp, array $customHeaders = []): array {
+    public static function sendSmtp(string $to, string $subject, string $body, array $smtp, array $customHeaders = [], array $attachments = []): array {
         $host       = trim($smtp['host'] ?? '127.0.0.1');
         $port       = (int)($smtp['port'] ?? 587);
         $encryption = strtolower(trim($smtp['encryption'] ?? 'tls')); // 'none', 'tls', 'ssl'
@@ -236,23 +319,26 @@ class Mailer {
             $cleanHost = preg_replace('/[^a-zA-Z0-9\.\-]/', '', $rawHost);
             if (empty($cleanHost)) $cleanHost = 'localhost';
 
+            $payload = self::buildMultipartPayload($body, $attachments);
             $defaults = [
-                'From'                      => self::formatAddress($fromEmail, $fromName),
-                'To'                        => "<{$to}>",
-                'Reply-To'                  => "<{$fromEmail}>",
-                'Subject'                   => self::encodeSubject($subject),
-                'Date'                      => date('r'),
-                'Message-ID'                => '<' . time() . '.' . bin2hex(random_bytes(8)) . "@{$cleanHost}>",
-                'MIME-Version'              => '1.0',
-                'Content-Type'              => 'text/plain; charset=UTF-8',
-                'Content-Transfer-Encoding' => '8bit',
-                'X-Mailer'                  => 'Standalone Qwiki SMTP Mailer',
+                'From'         => self::formatAddress($fromEmail, $fromName),
+                'To'           => "<{$to}>",
+                'Reply-To'     => "<{$fromEmail}>",
+                'Subject'      => self::encodeSubject($subject),
+                'Date'         => date('r'),
+                'Message-ID'   => '<' . time() . '.' . bin2hex(random_bytes(8)) . "@{$cleanHost}>",
+                'MIME-Version' => '1.0',
+                'Content-Type' => $payload['contentType'],
+                'X-Mailer'     => 'Standalone Qwiki SMTP Mailer',
             ];
+            if ($payload['transferEncoding'] !== '') {
+                $defaults['Content-Transfer-Encoding'] = $payload['transferEncoding'];
+            }
 
             $headers = self::buildHeaderLines($defaults, $customHeaders);
             $msgPayload = implode("\r\n", $headers) . "\r\n\r\n";
             // Normalize line endings to CRLF and perform dot-stuffing
-            $normalizedBody = str_replace(["\r\n", "\r", "\n"], "\n", $body);
+            $normalizedBody = str_replace(["\r\n", "\r", "\n"], "\n", $payload['body']);
             $lines = explode("\n", $normalizedBody);
             foreach ($lines as $line) {
                 if (isset($line[0]) && $line[0] === '.') {
