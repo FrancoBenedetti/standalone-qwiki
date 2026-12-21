@@ -298,6 +298,42 @@ $saveRes = callAdminApi($producerDir, [
 assertTest(empty($saveRes['success']), 'save_markdown rejects edits to remote documents');
 assertTest(strpos($saveRes['error'] ?? '', 'Single Source of Truth') !== false, 'save_markdown cites Single Source of Truth rejection message');
 
+// 3. Move remote document to another category via edit_chapter (must preserve type="remote" and url)
+$updatedConfig = json_decode(file_get_contents($producerDir . '/qwiki.json'), true);
+$updatedConfig['books'][] = [
+    'id' => 'target-cat',
+    'title' => 'Target Category',
+    'type' => 'folder',
+    'folder' => 'content/target-cat',
+    'items' => []
+];
+file_put_contents($producerDir . '/qwiki.json', json_encode($updatedConfig, JSON_PRETTY_PRINT));
+
+$moveRes = callAdminApi($producerDir, [
+    'action' => 'edit_chapter',
+    'slug' => $createdNode['slug'],
+    'newSlug' => $createdNode['slug'],
+    'title' => $createdNode['title'],
+    'targetBookId' => 'target-cat',
+    'type' => '', // Simulate missing/empty type from modal
+    'url' => 'https://example.com/wiki/?share=test'
+]);
+assertTest(!empty($moveRes['success']), 'edit_chapter moves remote document to target category');
+$afterMoveConfig = json_decode(file_get_contents($producerDir . '/qwiki.json'), true);
+$movedNode = null;
+foreach ($afterMoveConfig['books'] as $b) {
+    if (($b['id'] ?? '') === 'target-cat') {
+        foreach ($b['items'] ?? [] as $it) {
+            if (($it['slug'] ?? '') === $createdNode['slug']) {
+                $movedNode = $it;
+            }
+        }
+    }
+}
+assertTest($movedNode !== null, 'Remote document appears in target category in qwiki.json');
+assertTest(($movedNode['type'] ?? '') === 'remote', 'Moved remote document preserves type="remote"');
+assertTest(($movedNode['url'] ?? '') === 'https://example.com/wiki/?share=test', 'Moved remote document preserves url');
+
 // =========================================================================
 // 7. Remote Page Rendering by Type (html, pdf, markdown) & Banner Layout
 // =========================================================================

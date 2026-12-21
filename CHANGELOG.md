@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.2] - 2026-12-21
+
+### Fixed
+- **Federated (`remote`) Document Category Moves & Creation (`templates/modals/edit_chapter.php`, `templates/modals/create_chapter.php`, `assets/js/app.js`, `api/admin.php`)**:
+  - Added `remote` as a selectable document type in `#edit-chapter-type` and updated `toggleFields()` so editing a federated document displays its sharelink URL field instead of hiding it.
+  - Updated `edit_chapter` in `api/admin.php` to allow moving `remote` documents between categories (`targetBookId`), preserve `$existingChapter['type']` when `type` is omitted/empty, and retain the document's `url` instead of wiping the federated link in `qwiki.json`.
+  - Added a **Category / Folder** selector (`bookId`) to the **Remote Sharelink** tab (`#tab-remote`) in the New Document modal so users can choose the destination category directly when linking a federated document.
+  - Added regression tests in `tests/test_remote_sharelink.php` (51 assertions passing) verifying `edit_chapter` category moves preserve `type="remote"` and `url`.
+
+---
+
 ## [1.23.1] - 2026-12-21
 
 ### Fixed

@@ -228,14 +228,22 @@ document.addEventListener('DOMContentLoaded', () => {
             const gdocUrlGrp = document.getElementById('group-edit-gdoc-url');
             const gdocEditGrp = document.getElementById('group-edit-gdoc-editurl');
             const fileGrp = document.getElementById('group-edit-file');
+            const replFileGrp = document.getElementById('group-edit-replacement-file');
             if (typeSelect.value === 'gdoc') {
               if (gdocUrlGrp) gdocUrlGrp.style.display = 'block';
               if (gdocEditGrp) gdocEditGrp.style.display = 'block';
               if (fileGrp) fileGrp.style.display = 'none';
+              if (replFileGrp) replFileGrp.style.display = 'none';
+            } else if (typeSelect.value === 'remote') {
+              if (gdocUrlGrp) gdocUrlGrp.style.display = 'block';
+              if (gdocEditGrp) gdocEditGrp.style.display = 'none';
+              if (fileGrp) fileGrp.style.display = 'none';
+              if (replFileGrp) replFileGrp.style.display = 'none';
             } else {
               if (gdocUrlGrp) gdocUrlGrp.style.display = 'none';
               if (gdocEditGrp) gdocEditGrp.style.display = 'none';
               if (fileGrp) fileGrp.style.display = 'block';
+              if (replFileGrp) replFileGrp.style.display = 'block';
             }
           };
           if (typeSelect) {

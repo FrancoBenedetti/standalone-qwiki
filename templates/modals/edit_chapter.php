@@ -70,6 +70,7 @@ if (!in_array($activeType, ['markdown', 'gdoc', 'pdf'], true) && !isset($enabled
 <option value="markdown" <?= (($activeChapter['type'] ?? 'markdown') === 'markdown') ? 'selected' : '' ?>>Markdown (.md)</option>
 <option value="gdoc" <?= (($activeChapter['type'] ?? '') === 'gdoc') ? 'selected' : '' ?>>Google Doc (URL)</option>
 <option value="pdf" <?= (($activeChapter['type'] ?? '') === 'pdf') ? 'selected' : '' ?>><?= htmlspecialchars(__('chapter.type_pdf', 'PDF Document (.pdf)')) ?></option>
+<option value="remote" <?= (($activeChapter['type'] ?? '') === 'remote') ? 'selected' : '' ?>><?= htmlspecialchars(__('chapter.tab_remote', 'Remote Sharelink')) ?></option>
 <?php foreach ($enabledPageTypes as $ptId => $pt): ?>
 <option value="<?= htmlspecialchars($ptId) ?>" <?= (($activeChapter['type'] ?? '') === $ptId) ? 'selected' : '' ?>><?= htmlspecialchars(__('ext.' . $ptId . '.title', $pt['title'] ?? ucfirst($ptId))) ?></option>
 <?php endforeach; ?>

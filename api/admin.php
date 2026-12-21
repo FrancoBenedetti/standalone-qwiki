@@ -1009,14 +1009,18 @@ switch ($action) {
             exit;
         }
 
-        if ($isProtected && $readOnly !== false) {
+        $isRemoteDoc = (($existingChapter['type'] ?? '') === 'remote');
+        if ($isProtected && $readOnly !== false && !$isRemoteDoc) {
             echo json_encode(['success' => false, 'error' => 'This document is protected and cannot be modified.']);
             exit;
         }
 
         $title = trim($_POST['title'] ?? '');
-        $type = $_POST['type'] ?? 'markdown';
-        $url = trim($_POST['url'] ?? '');
+        $type = trim((string)($_POST['type'] ?? ''));
+        if ($type === '') {
+            $type = $existingChapter['type'] ?? 'markdown';
+        }
+        $url = trim($_POST['url'] ?? ($type === 'remote' ? ($existingChapter['url'] ?? '') : ''));
         $editUrl = trim($_POST['editUrl'] ?? '');
         $theme = trim($_POST['theme'] ?? '');
         $ogTitle = trim($_POST['ogTitle'] ?? '');

@@ -132,7 +132,16 @@ $caps = isset($caps) && is_array($caps) ? $caps : \Qwiki\Core\Auth::getCapabilit
 
             <!-- Tab 5: Remote Sharelink Document -->
             <form id="tab-remote" class="tab-content">
-                <input type="hidden" name="bookId" value="<?= htmlspecialchars($currentCategoryId) ?>">
+                <div class="form-group">
+                    <label class="form-label" for="create-remote-category"><?= htmlspecialchars(__('chapter.category_folder', 'Category / Folder')) ?></label>
+                    <select name="bookId" id="create-remote-category" class="form-control">
+                        <?php foreach ($categoryHierarchy as $cat): ?>
+                            <option value="<?= htmlspecialchars($cat['id']) ?>" <?= ($currentCategoryId === $cat['id']) ? 'selected' : '' ?>>
+                                <?= str_repeat('&nbsp;&nbsp;', $cat['depth']) ?><?= $cat['depth'] > 0 ? '↳ ' : '' ?><?= htmlspecialchars($cat['path']) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
                 <div class="form-group">
                     <label class="form-label"><?= htmlspecialchars(__('chapter.remote_title_label', 'Document Title (Auto-detected from source if left blank)')) ?></label>
                     <input type="text" name="title" class="form-control" placeholder="<?= htmlspecialchars(__('chapter.remote_title_ph', 'e.g. Shared Engineering Guidelines')) ?>">
