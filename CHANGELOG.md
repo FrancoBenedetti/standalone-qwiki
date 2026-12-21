@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.1] - 2026-12-21
+
+### Fixed
+- **Remote Share Link Rendering (`lib/Core/RemoteContentManager.php`, `index.php`)**:
+  - Dispatched `RemoteContentManager::renderRemotePage()` by the remote document's `type`: remote `html` documents now render inside a sandboxed `srcdoc` `<iframe>` with an injected `<base href>` for relative assets instead of being parsed as Markdown and leaking `<style>` rules into the host Qwiki DOM.
+  - Added native remote rendering support for `pdf` (`.pdf-viewer-container` iframe) and `gdoc` (`.gdoc-container` iframe), and preserved `rawUrl`/`remoteUrl` and resolved `type` (including chained `remote` documents) in `index.php`'s `format=json` share endpoint without attempting to `json_encode()` raw binary PDF bytes.
+  - Added `min-width: 0` and `overflow-wrap: anywhere` to `.remote-doc-banner` and `.remote-doc-content` so long origin URLs wrap cleanly in narrow panes, and stripped `<style>`/`<script>` blocks in `extractSearchableText()`.
+  - Expanded `tests/test_remote_sharelink.php` to 47 assertions covering remote `html`, `pdf`, and banner wrapping.
+- **Form Notification Subject (`page-form`)**: Removed the hardcoded `[Qwiki Form]` prefix from form notification email subjects.
+
+---
+
 ## [1.23.0] - 2026-12-13
 
 ### Added
