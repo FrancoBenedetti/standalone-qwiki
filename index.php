@@ -276,18 +276,29 @@ if (!empty($shareKey) && $isJsonRequested) {
         exit;
     }
 
-    $chapterType = $matchedChapter['type'] ?? 'markdown';
+    $chapterType = strtolower($matchedChapter['type'] ?? 'markdown');
     $rawContent = '';
+    $remoteRawUrl = '';
+    $remoteExternalUrl = '';
     $lastModified = time();
     $filePath = $baseDir . '/' . ($matchedChapter['file'] ?? '');
 
-    if (!empty($matchedChapter['file']) && file_exists($filePath)) {
+    if ($chapterType === 'pdf') {
+        if (!empty($matchedChapter['file']) && file_exists($filePath)) {
+            $lastModified = filemtime($filePath);
+        }
+    } elseif (!empty($matchedChapter['file']) && file_exists($filePath)) {
         $rawContent = file_get_contents($filePath);
         $lastModified = filemtime($filePath);
     } elseif ($chapterType === 'remote' && !empty($matchedChapter['url'])) {
         require_once __DIR__ . '/lib/Core/RemoteContentManager.php';
         $remoteRes = \Qwiki\Core\RemoteContentManager::fetchRemoteDocument($matchedChapter['url']);
         $rawContent = $remoteRes['content'] ?? '';
+        $chapterType = strtolower($remoteRes['type'] ?? 'markdown');
+        $remoteRawUrl = $remoteRes['rawUrl'] ?? '';
+        $remoteExternalUrl = $remoteRes['remoteUrl'] ?? '';
+    } elseif ($chapterType === 'gdoc') {
+        $remoteExternalUrl = $matchedChapter['url'] ?? '';
     } elseif (!empty($matchedChapter['content'])) {
         $rawContent = $matchedChapter['content'];
     }
@@ -295,6 +306,9 @@ if (!empty($shareKey) && $isJsonRequested) {
     $catId = $matchedParentBook['id'] ?? '';
     $fullUrl = $baseUrl . urlencode($catId) . '/' . urlencode($matchedChapter['slug'] ?? '');
     $shareUrl = rtrim($baseUrl, '/') . '/?share=' . urlencode($shareKey);
+    if ($remoteRawUrl === '' && in_array($chapterType, ['pdf', 'html'], true)) {
+        $remoteRawUrl = $shareUrl . '&view=raw';
+    }
 
     echo json_encode([
         'success' => true,
@@ -307,6 +321,8 @@ if (!empty($shareKey) && $isJsonRequested) {
         'description' => $matchedChapter['description'] ?? '',
         'url' => $fullUrl,
         'shareUrl' => $shareUrl,
+        'rawUrl' => $remoteRawUrl,
+        'remoteUrl' => $remoteExternalUrl,
         'content' => $rawContent,
         'origin' => $baseUrl,
         'lastModified' => $lastModified,

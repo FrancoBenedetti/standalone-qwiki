@@ -223,6 +223,22 @@ assertTest(empty($notFoundRes['success']) && ($notFoundRes['error'] ?? '') === '
 $restrictedRes = simulateShareLinkRequest($producerDir, 'privatekey123', 'json');
 assertTest(empty($restrictedRes['success']) && ($restrictedRes['error'] ?? '') === 'Share link is restricted', 'Producer returns 403/restricted for private document');
 
+// Test PDF share link returns valid JSON with rawUrl (does not fail json_encode on binary bytes)
+file_put_contents($producerDir . '/content/docs/sample.pdf', "%PDF-1.4\n\x80\xFF\xFE\n%%EOF");
+$producerConfig['books'][0]['items'][] = [
+    'title' => 'Sample PDF',
+    'slug' => 'sample-pdf',
+    'file' => 'content/docs/sample.pdf',
+    'type' => 'pdf',
+    'shareKey' => 'pdfkey123456',
+    'publicShareable' => true
+];
+file_put_contents($producerDir . '/qwiki.json', json_encode($producerConfig, JSON_PRETTY_PRINT));
+$pdfShareRes = simulateShareLinkRequest($producerDir, 'pdfkey123456', 'json');
+assertTest(!empty($pdfShareRes['success']), 'Producer returns valid JSON for binary PDF share link');
+assertTest(($pdfShareRes['type'] ?? '') === 'pdf', 'Producer preserves type="pdf" for PDF share link');
+assertTest(strpos($pdfShareRes['rawUrl'] ?? '', 'view=raw') !== false, 'Producer includes rawUrl for PDF share link');
+
 // =========================================================================
 // 6. Admin API Integration: add_remote & save_markdown Guard
 // =========================================================================
@@ -281,6 +297,63 @@ $saveRes = callAdminApi($producerDir, [
 ]);
 assertTest(empty($saveRes['success']), 'save_markdown rejects edits to remote documents');
 assertTest(strpos($saveRes['error'] ?? '', 'Single Source of Truth') !== false, 'save_markdown cites Single Source of Truth rejection message');
+
+// =========================================================================
+// 7. Remote Page Rendering by Type (html, pdf, markdown) & Banner Layout
+// =========================================================================
+echo "\n--- Testing Remote Page Rendering by Type & Banner Layout ---\n";
+
+Config::init($tempDir);
+require_once __DIR__ . '/../lib/Parsedown.php';
+require_once __DIR__ . '/../lib/Core/QwikiParsedown.php';
+require_once __DIR__ . '/../lib/Core/MetadataManager.php';
+
+$htmlUrl = 'https://origin.example.com/wiki/?share=htmlkey123';
+$htmlCacheFile = RemoteContentManager::getCacheFilePath($htmlUrl);
+file_put_contents($htmlCacheFile, json_encode([
+    'success' => true,
+    'title' => 'Field Trial Contents Sheet',
+    'slug' => 'field-trial-contents',
+    'type' => 'html',
+    'content' => "<!DOCTYPE html><html><head><style>body { max-width: 700px; margin: 0 auto; }</style></head><body><h1>Field Trial</h1><p>Data</p></body></html>",
+    'origin' => 'https://origin.example.com/wiki',
+    'cached_at' => time(),
+    'is_stale' => false
+]));
+
+$renderedHtmlPage = RemoteContentManager::renderRemotePage([
+    'slug' => 'remote-html',
+    'type' => 'remote',
+    'url' => $htmlUrl
+], []);
+
+assertTest(strpos($renderedHtmlPage, '<iframe') !== false && strpos($renderedHtmlPage, 'srcdoc=') !== false, 'Renders remote type="html" inside a sandboxed srcdoc iframe');
+assertTest(strpos($renderedHtmlPage, '<style>body { max-width: 700px;') === false, 'Does not leak unescaped <style>body {...} into host DOM');
+assertTest(strpos($renderedHtmlPage, 'base href=&quot;https://origin.example.com/wiki/&quot;') !== false || strpos($renderedHtmlPage, 'base href="https://origin.example.com/wiki/"') !== false, 'Injects <base href> into remote HTML srcdoc for relative assets');
+assertTest(strpos($renderedHtmlPage, 'min-width: 0') !== false && strpos($renderedHtmlPage, 'overflow-wrap: anywhere') !== false, 'Remote banner includes min-width: 0 and overflow-wrap: anywhere for narrow panes');
+@unlink($htmlCacheFile);
+
+$pdfUrl = 'https://origin.example.com/wiki/?share=pdfkey123';
+$pdfCacheFile = RemoteContentManager::getCacheFilePath($pdfUrl);
+file_put_contents($pdfCacheFile, json_encode([
+    'success' => true,
+    'title' => 'Remote PDF',
+    'slug' => 'remote-pdf',
+    'type' => 'pdf',
+    'content' => '',
+    'rawUrl' => 'https://origin.example.com/wiki/?share=pdfkey123&view=raw',
+    'origin' => 'https://origin.example.com/wiki',
+    'cached_at' => time(),
+    'is_stale' => false
+]));
+
+$renderedPdfPage = RemoteContentManager::renderRemotePage([
+    'slug' => 'remote-pdf',
+    'type' => 'remote',
+    'url' => $pdfUrl
+], []);
+assertTest(strpos($renderedPdfPage, 'pdf-viewer-container') !== false && strpos($renderedPdfPage, 'view=raw') !== false, 'Renders remote type="pdf" in pdf-viewer-container iframe');
+@unlink($pdfCacheFile);
 
 // =========================================================================
 // Cleanup

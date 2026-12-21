@@ -164,6 +164,8 @@ class RemoteContentManager {
                     'content' => $rewrittenContent,
                     'description' => $json['description'] ?? '',
                     'origin' => $originUrl,
+                    'rawUrl' => $json['rawUrl'] ?? '',
+                    'remoteUrl' => $json['remoteUrl'] ?? '',
                     'remote_last_modified' => $json['lastModified'] ?? null,
                     'cached_at' => $now,
                     'is_stale' => false
@@ -276,13 +278,13 @@ class RemoteContentManager {
         $origin = htmlspecialchars($result['origin'] ?? self::extractOriginFromUrl($url));
         $cachedTimeStr = !empty($result['cached_at']) ? date('Y-m-d H:i:s', $result['cached_at']) : 'just now';
 
-        $html .= "<div class='remote-doc-banner' style='background: var(--bg-secondary, #252830); border: 1px solid var(--border-color, #383e4a); border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;'>";
-        $html .= "<div style='display: flex; align-items: center; gap: 0.5rem;'>";
-        $html .= "<span style='font-size: 1.1rem;'>🌐</span>";
-        $html .= "<span style='font-size: 0.9rem;'><strong>Federated Document</strong> (Single Source of Truth) &bull; Origin: <a href='" . htmlspecialchars($url) . "' target='_blank' rel='noopener noreferrer' style='color: var(--accent-color, #4a9eff); font-weight: 500; text-decoration: underline;'>" . $origin . "</a></span>";
+        $html .= "<div class='remote-doc-banner' style='background: var(--bg-secondary, #252830); border: 1px solid var(--border-color, #383e4a); border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; max-width: 100%; box-sizing: border-box;'>";
+        $html .= "<div style='display: flex; align-items: flex-start; gap: 0.5rem; min-width: 0; max-width: 100%; flex: 1 1 260px;'>";
+        $html .= "<span style='font-size: 1.1rem; flex-shrink: 0;'>🌐</span>";
+        $html .= "<span style='font-size: 0.9rem; min-width: 0; overflow-wrap: anywhere; word-break: break-word;'><strong>Federated Document</strong> (Single Source of Truth) &bull; Origin: <a href='" . htmlspecialchars($url) . "' target='_blank' rel='noopener noreferrer' style='color: var(--accent-color, #4a9eff); font-weight: 500; text-decoration: underline; overflow-wrap: anywhere; word-break: break-word;'>" . $origin . "</a></span>";
         $html .= "</div>";
 
-        $html .= "<div style='display: flex; align-items: center; gap: 0.5rem;'>";
+        $html .= "<div style='display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; flex-shrink: 0;'>";
         $html .= "<span style='font-size: 0.8rem; color: var(--text-muted, #8b949e);'>Synced: {$cachedTimeStr}</span>";
         if ($isAdmin) {
             $html .= "<button type='button' class='btn btn-outline btn-sm btn-refresh-remote-cache' data-slug='" . htmlspecialchars($slug) . "' style='padding: 0.2rem 0.5rem; font-size: 0.8rem; cursor: pointer;'>🔄 Refresh</button>";
@@ -309,23 +311,53 @@ class RemoteContentManager {
             return $html;
         }
 
-        // Render Markdown content natively
+        // Render content according to the remote document's type
+        $docType = strtolower($result['type'] ?? 'markdown');
         $content = $result['content'] ?? '';
-        $config = Config::load();
-        $frontmatterMode = $config['frontmatter'] ?? 'collapse';
-        $parsedown = class_exists('\QwikiParsedown') ? new \QwikiParsedown() : new \Parsedown();
 
-        if ($frontmatterMode !== 'raw' && class_exists('\Qwiki\Core\MetadataManager')) {
-            $fmData = MetadataManager::parseFrontmatter($content);
-            $rendered = $parsedown->text($fmData['body']);
-            if ($fmData['hasFrontmatter'] && $frontmatterMode !== 'hidden') {
-                $rendered = MetadataManager::renderFrontmatterWidget($fmData, $frontmatterMode === 'expanded') . $rendered;
+        if ($docType === 'html') {
+            $originBase = rtrim((string)($result['origin'] ?? self::extractOriginFromUrl($url)), '/') . '/';
+            $srcdocHtml = $content;
+            if ($originBase !== '/' && stripos($srcdocHtml, '<base') === false) {
+                $baseTag = '<base href="' . htmlspecialchars($originBase, ENT_QUOTES, 'UTF-8') . '">';
+                if (preg_match('/<head\b[^>]*>/i', $srcdocHtml)) {
+                    $srcdocHtml = preg_replace('/(<head\b[^>]*>)/i', '$1' . $baseTag, $srcdocHtml, 1);
+                } else {
+                    $srcdocHtml = $baseTag . $srcdocHtml;
+                }
             }
+            $escapedSrcdoc = htmlspecialchars($srcdocHtml, ENT_QUOTES, 'UTF-8');
+            $escapedTitle = htmlspecialchars($result['title'] ?? 'Remote HTML Document', ENT_QUOTES, 'UTF-8');
+            $rendered = "<iframe class='html-viewer-frame' sandbox='allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-downloads' srcdoc='{$escapedSrcdoc}' title='{$escapedTitle}' style='width: 100%; height: 750px; border: 1px solid var(--border-color, #383e4a); border-radius: 8px; background: #ffffff; display: block;'></iframe>";
+        } elseif ($docType === 'pdf') {
+            $pdfUrl = !empty($result['rawUrl'])
+                ? $result['rawUrl']
+                : ($url . (strpos($url, '?') !== false ? '&' : '?') . 'view=raw');
+            $escapedPdfUrl = htmlspecialchars($pdfUrl, ENT_QUOTES, 'UTF-8');
+            $rendered = "<div class='pdf-viewer-container'><iframe src='{$escapedPdfUrl}' title='PDF Viewer'></iframe></div>";
+        } elseif ($docType === 'gdoc' && !empty($result['remoteUrl'])) {
+            $gdocUrl = $result['remoteUrl'];
+            if (strpos($gdocUrl, 'embedded=true') === false) {
+                $gdocUrl .= (strpos($gdocUrl, '?') !== false) ? '&embedded=true' : '?embedded=true';
+            }
+            $rendered = "<div class='gdoc-container'><iframe src='" . htmlspecialchars($gdocUrl, ENT_QUOTES, 'UTF-8') . "' style='width:100%; height:750px; border:1px solid var(--border-color, #383e4a); border-radius:8px;'></iframe></div>";
         } else {
-            $rendered = $parsedown->text($content);
+            $config = Config::load();
+            $frontmatterMode = $config['frontmatter'] ?? 'collapse';
+            $parsedown = class_exists('\QwikiParsedown') ? new \QwikiParsedown() : new \Parsedown();
+
+            if ($frontmatterMode !== 'raw' && class_exists('\Qwiki\Core\MetadataManager')) {
+                $fmData = MetadataManager::parseFrontmatter($content);
+                $rendered = $parsedown->text($fmData['body']);
+                if ($fmData['hasFrontmatter'] && $frontmatterMode !== 'hidden') {
+                    $rendered = MetadataManager::renderFrontmatterWidget($fmData, $frontmatterMode === 'expanded') . $rendered;
+                }
+            } else {
+                $rendered = $parsedown->text($content);
+            }
         }
 
-        $html .= "<div class='remote-doc-content'>" . $rendered . "</div>";
+        $html .= "<div class='remote-doc-content' style='min-width: 0; max-width: 100%; overflow-wrap: break-word;'>" . $rendered . "</div>";
         return $html;
     }
 
@@ -347,7 +379,8 @@ class RemoteContentManager {
             if ($raw) {
                 $json = @json_decode($raw, true);
                 if (is_array($json) && !empty($json['content'])) {
-                    return strip_tags($json['content']);
+                    $clean = preg_replace('/<(style|script)\b[^>]*>.*?<\/\1>/is', ' ', $json['content']);
+                    return trim(preg_replace('/\s+/', ' ', strip_tags($clean)));
                 }
             }
         }
@@ -355,7 +388,8 @@ class RemoteContentManager {
         // If not cached, attempt a fetch
         $fetched = self::fetchRemoteDocument($url);
         if (!empty($fetched['success']) && !empty($fetched['content'])) {
-            return strip_tags($fetched['content']);
+            $clean = preg_replace('/<(style|script)\b[^>]*>.*?<\/\1>/is', ' ', $fetched['content']);
+            return trim(preg_replace('/\s+/', ' ', strip_tags($clean)));
         }
 
         return '';
