@@ -3848,14 +3848,18 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     diagramConfigs.flowchart = {
       ...diagramConfigs.flowchart,
-      wrappingWidth: 160,
+      wrappingWidth: 240,
+      nodeSpacing: 50,
+      rankSpacing: 60,
+      padding: 20,
+      subGraphTitleMargin: { top: 10, bottom: 10 },
       htmlLabels: true
     };
 
     return {
       startOnLoad: false,
       theme: theme === 'light' ? 'default' : 'dark',
-      layout: 'elk',
+      layout: 'dagre',
       elk: {
         lineHops: true
       },

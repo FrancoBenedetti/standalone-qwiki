@@ -134,6 +134,11 @@ assert(/\.brand-subwiki-badge\s*\{[^}]*min-width:\s*0/s.test(qwikiCss), '.brand-
 assert(/\.brand-subwiki-badge\s*\{[^}]*overflow:\s*hidden/s.test(qwikiCss), '.brand-subwiki-badge must set overflow: hidden');
 assert(/\.header-actions\s*\{[^}]*flex-shrink:\s*0/s.test(qwikiCss), '.header-actions must set flex-shrink: 0 so right-side buttons never crush');
 assert(qwikiCss.includes('.theme-btn-label'), 'qwiki.css must define responsive hiding for .theme-btn-label');
+assert(/\.dropdown-menu\.brand-wiki-selector-menu\s*\{[^}]*width:\s*max-content/s.test(qwikiCss), '.dropdown-menu.brand-wiki-selector-menu must use width: max-content to beat .dropdown-menu width: 230px');
+assert(/\.dropdown-menu\.brand-wiki-selector-menu\s*\{[^}]*min-width:\s*300px/s.test(qwikiCss), '.dropdown-menu.brand-wiki-selector-menu must set min-width: 300px');
+assert(/\.dropdown-menu\.brand-wiki-selector-menu\s*\{[^}]*padding:\s*0/s.test(qwikiCss), '.dropdown-menu.brand-wiki-selector-menu must reset padding: 0');
+assert(/\.wiki-selector-item-title\s*\{[^}]*white-space:\s*normal/s.test(qwikiCss), '.wiki-selector-item-title must use white-space: normal to avoid single-line ellipsis clipping');
+assert(/\.mobile-wiki-context-bar\s+\.dropdown-menu\.brand-wiki-selector-menu\s*\{[^}]*max-width:\s*calc\(100dvw - 2rem\)/s.test(qwikiCss), '.mobile-wiki-context-bar .dropdown-menu.brand-wiki-selector-menu must constrain max-width within the viewport');
 console.log('✅ 6. Narrow-screen responsive header CSS & markup protections verified');
 
 console.log('🎉 ALL HEADER WIKI SELECTOR TESTS PASSED!');

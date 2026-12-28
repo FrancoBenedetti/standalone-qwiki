@@ -274,11 +274,12 @@ body {
   line-height: 1;
 }
 
-.brand-wiki-selector-menu {
+.dropdown-menu.brand-wiki-selector-menu {
   left: 0;
   right: auto;
-  min-width: 270px;
-  max-width: min(340px, 90vw);
+  width: max-content;
+  min-width: 300px;
+  max-width: min(460px, calc(100vw - 2rem));
   padding: 0;
   overflow: hidden;
 }
@@ -323,7 +324,7 @@ body {
 }
 
 .wiki-selector-list {
-  max-height: 280px;
+  max-height: 320px;
   overflow-y: auto;
   padding: 0.25rem 0;
 }
@@ -331,12 +332,13 @@ body {
 .wiki-selector-item {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 0.85rem;
+  gap: 0.45rem;
+  padding: 0.5rem 0.8rem;
   color: var(--text-primary);
   text-decoration: none;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 500;
+  line-height: 1.35;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
@@ -370,9 +372,9 @@ body {
 }
 
 .wiki-selector-item-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: break-word;
+  line-height: 1.35;
 }
 
 .wiki-selector-item .badge-subwiki-count {
@@ -2559,13 +2561,13 @@ body.mode-fullscreen .gdoc-container iframe {
         font-size: 0.84rem;
         gap: 0.35rem;
     }
-    .mobile-wiki-context-bar .brand-wiki-selector-menu {
+    .mobile-wiki-context-bar .dropdown-menu.brand-wiki-selector-menu {
         position: absolute;
         top: calc(100% + 6px);
         left: 0;
         right: auto;
-        width: min(320px, calc(100dvw - 2rem));
-        min-width: 0;
+        width: max-content;
+        min-width: min(280px, calc(100dvw - 2rem));
         max-width: calc(100dvw - 2rem);
     }
     .header-actions {

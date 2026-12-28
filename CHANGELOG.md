@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.23.3] - 2026-12-28
+
+### Fixed
+- **Subwiki Selector Dropdown Readability (`assets/css/qwiki.css`, `tests/test_wiki_selector.js`)**:
+  - Raised selector specificity to `.dropdown-menu.brand-wiki-selector-menu` so `.dropdown-menu`'s fixed `230px` width and vertical padding no longer override the wiki switcher menu.
+  - Replaced fixed narrow sizing with content-aware width (`width: max-content; min-width: 300px; max-width: min(460px, calc(100vw - 2rem))`), increased `.wiki-selector-list` `max-height` to `320px`, and allowed `.wiki-selector-item-title` to wrap cleanly (`white-space: normal; overflow-wrap: break-word`) instead of clipping long subwiki names with ellipsis.
+  - Updated the `<=640px` mobile rule to `.mobile-wiki-context-bar .dropdown-menu.brand-wiki-selector-menu` with viewport-clamped sizing, and added CSS regression assertions to `tests/test_wiki_selector.js`.
+- **Mermaid Flowchart Layout & Readability (`assets/js/app.js`)**:
+  - Switched the Mermaid diagram layout engine from `elk` to `dagre` and increased flowchart spacing and label wrapping defaults (`wrappingWidth: 240`, `nodeSpacing: 50`, `rankSpacing: 60`, `padding: 20`, `subGraphTitleMargin: { top: 10, bottom: 10 }`).
+
+---
+
 ## [1.23.2] - 2026-12-21
 
 ### Fixed
