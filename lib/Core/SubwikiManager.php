@@ -217,6 +217,7 @@ class SubwikiManager {
             $subConfigFile = $dir . '/qwiki.json';
             $title = $sub['title'] ?? $slug;
             $docCount = 0;
+            $subData = null;
 
             if (file_exists($subConfigFile)) {
                 $subData = @json_decode(file_get_contents($subConfigFile), true);
@@ -239,7 +240,9 @@ class SubwikiManager {
                 'createdAt' => $sub['createdAt'] ?? date('Y-m-d H:i:s'),
                 'exists' => is_dir($dir),
                 'isDocSubwiki' => $isDoc,
-                'suspended' => !empty($subData['suspended'])
+                'suspended' => !empty($subData['suspended']),
+                'suspendedByPlatform' => !empty($subData['suspendedByPlatform']),
+                'readOnly' => !empty($subData['readOnly'])
             ];
         }
 
@@ -270,7 +273,9 @@ class SubwikiManager {
                     'exists' => true,
                     'unregistered' => true,
                     'isDocSubwiki' => $isDoc,
-                    'suspended' => !empty($subData['suspended'])
+                    'suspended' => !empty($subData['suspended']),
+                    'suspendedByPlatform' => !empty($subData['suspendedByPlatform']),
+                    'readOnly' => !empty($subData['readOnly'])
                 ];
             }
         }
@@ -703,6 +708,13 @@ class SubwikiManager {
         }
 
         $baseDir = Config::getBaseDir();
+        $subConfigFile = $baseDir . '/' . $slug . '/qwiki.json';
+        if (file_exists($subConfigFile)) {
+            $subData = @json_decode((string)file_get_contents($subConfigFile), true);
+            if (is_array($subData) && !empty($subData['suspendedByPlatform'])) {
+                return ['success' => false, 'error' => 'This subwiki is locked by the platform administrator and cannot be deleted here.'];
+            }
+        }
         $parentConfig = Config::load();
 
         // Remove from registry
@@ -741,6 +753,9 @@ class SubwikiManager {
         $subData = @json_decode(file_get_contents($subConfigFile), true);
         if (!is_array($subData)) {
             return ['success' => false, 'error' => 'Invalid subwiki configuration.'];
+        }
+        if (!empty($subData['suspendedByPlatform'])) {
+            return ['success' => false, 'error' => 'This subwiki is disabled by the platform administrator and cannot be modified here.'];
         }
         $subData['suspended'] = $suspended;
         $subData['suspendedReason'] = $suspended ? mb_substr(trim($reason), 0, 500) : '';

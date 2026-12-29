@@ -23,6 +23,16 @@ function llm_response_code($code) {
 }
 
 $config = Config::load();
+if (Config::isWikiSuspended($config)) {
+    llm_response_code(503);
+    llm_header('Content-Type: application/json; charset=utf-8');
+    echo json_encode([
+        'success' => false,
+        'code' => 'WIKI_SUSPENDED',
+        'error' => 'This wiki is currently suspended and unavailable.'
+    ]);
+    exit;
+}
 $baseUrl = Config::getBaseUrl();
 
 $mode = strtolower(trim($_GET['mode'] ?? 'tree'));

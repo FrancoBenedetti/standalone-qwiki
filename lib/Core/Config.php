@@ -408,6 +408,66 @@ class Config {
         return !empty($config['demoMode']);
     }
 
+    public static function getParentWikiConfig(): ?array {
+        if (!self::isSubwiki()) {
+            return null;
+        }
+        $parentConfigFile = dirname(self::getBaseDir()) . '/qwiki.json';
+        if (!file_exists($parentConfigFile)) {
+            return null;
+        }
+        $parentData = @json_decode((string)file_get_contents($parentConfigFile), true);
+        return is_array($parentData) ? $parentData : null;
+    }
+
+    public static function isWikiSuspended(?array $config = null): bool {
+        if ($config === null) {
+            $config = self::load();
+        }
+        if (!empty($config['suspended'])) {
+            return true;
+        }
+        if (self::isSubwiki()) {
+            $parent = self::getParentWikiConfig();
+            if (is_array($parent) && !empty($parent['suspended'])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static function getWikiSuspensionReason(?array $config = null): string {
+        if ($config === null) {
+            $config = self::load();
+        }
+        if (!empty($config['suspended'])) {
+            return trim((string)($config['suspendedReason'] ?? ''));
+        }
+        if (self::isSubwiki()) {
+            $parent = self::getParentWikiConfig();
+            if (is_array($parent) && !empty($parent['suspended'])) {
+                return trim((string)($parent['suspendedReason'] ?? ''));
+            }
+        }
+        return '';
+    }
+
+    public static function isWikiReadOnly(?array $config = null): bool {
+        if ($config === null) {
+            $config = self::load();
+        }
+        if (!empty($config['readOnly'])) {
+            return true;
+        }
+        if (self::isSubwiki()) {
+            $parent = self::getParentWikiConfig();
+            if (is_array($parent) && !empty($parent['readOnly'])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static function normalizeProtectedPath(string $slugOrFile): string {
         $normalized = str_replace('\\', '/', trim($slugOrFile));
         $normalized = preg_replace('#/+#', '/', $normalized);

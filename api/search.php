@@ -13,6 +13,17 @@ Auth::startSession();
 header('Content-Type: application/json');
 
 $config = Config::load();
+if (Config::isWikiSuspended($config)) {
+    if (!headers_sent()) {
+        http_response_code(503);
+    }
+    echo json_encode([
+        'success' => false,
+        'code' => 'WIKI_SUSPENDED',
+        'error' => 'This wiki is currently suspended and unavailable.'
+    ]);
+    exit;
+}
 $baseDir = Config::getBaseDir();
 $isAdmin = Auth::isAdmin();
 $isViewer = Auth::isViewer();

@@ -19,6 +19,43 @@ use Qwiki\Core\AuditLogger;
 
 $config = Config::load();
 
+if (Config::isWikiSuspended($config)) {
+    if (!headers_sent()) {
+        http_response_code(503);
+    }
+    echo json_encode([
+        'success' => false,
+        'code' => 'WIKI_SUSPENDED',
+        'error' => 'This wiki is currently suspended and unavailable.'
+    ]);
+    exit;
+}
+
+if (Config::isWikiReadOnly($config)) {
+    $pubAction = strtolower(trim((string)($_POST['action'] ?? $_GET['action'] ?? '')));
+    $readOnlyAllowedPubActions = [
+        'list_themes', 'get_theme',
+        'list_categories', 'get_books',
+        'list_chapters', 'get_chapters', 'get_tree', 'sync_tree',
+        'resolve_share_key', 'get_chapter_by_share_key', 'find_by_share_key',
+        'get_doc', 'pull_doc', 'get_chapter',
+        'list_forms', 'get_forms',
+        'get_form_submissions', 'ext_form_get_submissions',
+        'export_form_csv', 'ext_form_export_csv'
+    ];
+    if (!in_array($pubAction, $readOnlyAllowedPubActions, true)) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode([
+            'success' => false,
+            'code' => 'WIKI_READ_ONLY',
+            'error' => 'This wiki is currently in read-only mode. Write operations are disabled.'
+        ]);
+        exit;
+    }
+}
+
 // 1. Authenticate via API Key (publishApiKey or active llmKey)
 $publishApiKey = $config['publishApiKey'] ?? '';
 $llmKeys = $config['llmKeys'] ?? [];

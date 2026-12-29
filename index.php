@@ -82,6 +82,7 @@ $canViewArchived = Auth::canViewArchived();
 $canManageStructure = Auth::canManageStructure();
 $canViewContent = Auth::canView($config);
 $isSubwiki = Config::isSubwiki();
+$isWikiReadOnly = Config::isWikiReadOnly($config);
 $parentTitle = $isSubwiki ? SubwikiManager::getParentTitle($config) : '';
 
 // Routing parameters
@@ -98,9 +99,9 @@ $assetsUrl = defined('QWIKI_ASSETS_URL') ? rtrim(QWIKI_ASSETS_URL, '/') : 'asset
 $brandLogoUrl = SubwikiManager::resolveBrandLogoUrl($config, $isSubwiki, $assetsUrl);
 $governanceNotice = Governance::resolveNotice($config, $domainName, $isSubwiki);
 
-if (!empty($config['suspended'])) {
+if (Config::isWikiSuspended($config)) {
     http_response_code(503);
-    $suspReason = trim((string)($config['suspendedReason'] ?? ''));
+    $suspReason = Config::getWikiSuspensionReason($config);
     $suspContact = $governanceNotice['parentAbuseContact'] !== '' ? $governanceNotice['parentAbuseContact'] : $governanceNotice['abuseContact'];
     $suspHref = Governance::buildReportHref($suspContact, $protocol . $domainName . ($_SERVER['REQUEST_URI'] ?? ''), '', (string)($config['title'] ?? 'Qwiki'));
     ?><!DOCTYPE html>
@@ -616,9 +617,10 @@ if ($activeChapter && !$shareError) {
     }
 }
 
-$isPageReadOnly = false;
+$isPageReadOnly = $isWikiReadOnly;
 if ($activeChapter) {
-    $isPageReadOnly = !empty($activeChapter['readOnly'])
+    $isPageReadOnly = $isPageReadOnly
+        || !empty($activeChapter['readOnly'])
         || (isset($activeChapter['editable']) && $activeChapter['editable'] === false)
         || (($activeChapter['type'] ?? '') === 'remote')
         || Config::isChapterProtected($activeChapter['slug'] ?? '', $config['books'] ?? [])
@@ -1096,7 +1098,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                 </a>
             </div>
             <?php endif; ?>
-            <?php if (!empty($caps['canEditContent']) || !empty($caps['canManageStructure'])): ?>
+            <?php if (!$isWikiReadOnly && (!empty($caps['canEditContent']) || !empty($caps['canManageStructure']))): ?>
             <div class="sidebar-actions">
                 <?php if (!empty($caps['canEditContent'])): ?>
                 <button type="button" class="btn-sidebar-add-doc" id="btn-add-chapter" title="<?= htmlspecialchars(__('sidebar.new_doc_title', 'Create New Document')) ?>">
@@ -1114,7 +1116,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
             <?php endif; ?>
             <nav class="sidebar-nav">
                 <?php foreach ($allowedBooks as $book): ?>
-                    <?php Navigation::renderSidebarNode($book, $book['id'] ?? '', $activePathIds, $activeChapter['slug'] ?? '', 0, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin, $extManager, $canViewDrafts, $canViewArchived, $canManageStructure); ?>
+                    <?php Navigation::renderSidebarNode($book, $book['id'] ?? '', $activePathIds, $activeChapter['slug'] ?? '', 0, $isAdmin, $isViewer, $showDocTypesOnlyToAdmin, $extManager, $canViewDrafts, $canViewArchived, $canManageStructure && !$isWikiReadOnly); ?>
                 <?php endforeach; ?>
             </nav>
             <?php if ($showPoweredBy): ?>
@@ -1133,6 +1135,12 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
         <main class="app-content">
             <?php if (!$isShareMode): ?>
             <div class="mobile-wiki-context-bar" id="mobile-wiki-context-bar"></div>
+            <?php endif; ?>
+            <?php if ($isWikiReadOnly && !$isShareMode): ?>
+            <div class="wiki-readonly-banner" role="status" style="background: rgba(210, 153, 34, 0.14); border-bottom: 1px solid rgba(210, 153, 34, 0.4); color: var(--text-primary); padding: 0.6rem 1.25rem; font-size: 0.875rem; display: flex; align-items: center; gap: 0.5rem;">
+                <span aria-hidden="true">🔒</span>
+                <span><?= htmlspecialchars(__('governance.readonly_banner', 'This wiki is currently in read-only mode. Content can be viewed, but editing and changes are disabled.')) ?></span>
+            </div>
             <?php endif; ?>
             <?php if ($routeAction === 'reset_password'): ?>
                 <div class="content-body" style="max-width: 480px; margin: 3rem auto; padding: 2.5rem; background: var(--bg-surface, #fff); border: 1px solid var(--border-color); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.06);">
@@ -1277,9 +1285,9 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                             </button>
 
                             <?php if ($isPageReadOnly): ?>
-                                <span class="badge badge-secondary" title="<?= htmlspecialchars(__('doc.protected_title', 'This document is protected against modifications')) ?>" style="display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.65rem; font-size: 0.8rem; border-radius: 4px; opacity: 0.85;">
+                                <span class="badge badge-secondary" title="<?= $isWikiReadOnly ? htmlspecialchars(__('governance.readonly_badge_title', 'This wiki is currently locked in read-only mode')) : htmlspecialchars(__('doc.protected_title', 'This document is protected against modifications')) ?>" style="display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.65rem; font-size: 0.8rem; border-radius: 4px; opacity: 0.85;">
                                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
-                                    <?= Config::isDemoMode() ? htmlspecialchars(__('doc.protected_demo_badge', 'Protected Demo Page')) : htmlspecialchars(__('doc.protected_badge', 'Protected Document')) ?>
+                                    <?= $isWikiReadOnly ? htmlspecialchars(__('governance.readonly_badge', 'Read-Only Mode')) : (Config::isDemoMode() ? htmlspecialchars(__('doc.protected_demo_badge', 'Protected Demo Page')) : htmlspecialchars(__('doc.protected_badge', 'Protected Document'))) ?>
                                 </span>
                             <?php endif; ?>
 
@@ -1289,7 +1297,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                                         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
                                     </button>
                                 <?php endif; ?>
-                                <?php if (!Config::isDemoMode() || !$isPageReadOnly): ?>
+                                <?php if (!$isWikiReadOnly && (!Config::isDemoMode() || !$isPageReadOnly)): ?>
                                     <button class="btn btn-outline btn-sm" id="btn-edit-chapter-meta" title="<?= htmlspecialchars(__('doc.edit_details', 'Edit Details')) ?>"
                                             data-title="<?= htmlspecialchars($activeChapter['title']) ?>"
                                             data-slug="<?= htmlspecialchars($activeChapter['slug']) ?>"
@@ -1334,7 +1342,7 @@ $availableLangCodes = array_keys(Translator::getAvailableLanguages());
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
                                 </button>
                             <?php endif; ?>
-                            <?php if (!empty($caps['canUsePostbox'])): ?>
+                            <?php if (!$isWikiReadOnly && !empty($caps['canUsePostbox'])): ?>
                                 <button class="btn btn-outline btn-sm" id="btn-send-to-postbox" title="<?= htmlspecialchars(__('doc.send_to_postbox', 'Send to Postbox...')) ?>" data-book="<?= htmlspecialchars($activeBook['id'] ?? '') ?>" data-slug="<?= htmlspecialchars($activeChapter['slug']) ?>">
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline></svg>
                                 </button>

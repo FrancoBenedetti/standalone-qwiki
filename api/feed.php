@@ -12,6 +12,18 @@ use Qwiki\Core\Navigation;
 Auth::startSession();
 
 $config = Config::load();
+if (Config::isWikiSuspended($config)) {
+    if (!headers_sent()) {
+        header('Content-Type: application/json; charset=utf-8');
+        http_response_code(503);
+    }
+    echo json_encode([
+        'success' => false,
+        'code' => 'WIKI_SUSPENDED',
+        'error' => 'This wiki is currently suspended and unavailable.'
+    ]);
+    exit;
+}
 if (empty($config) || empty($config['books'])) {
     if (!file_exists(Config::getConfigFile())) {
         http_response_code(500);

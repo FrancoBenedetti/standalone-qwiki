@@ -907,12 +907,14 @@ document.addEventListener('DOMContentLoaded', () => {
       tbody.innerHTML = subwikis.map(sub => {
         const isDoc = Boolean(sub.isDocSubwiki);
         const isSuspended = Boolean(sub.suspended);
+        const isPlatformSuspended = Boolean(sub.suspendedByPlatform);
+        const isReadOnly = Boolean(sub.readOnly);
         return `
         <tr style="border-bottom: 1px solid var(--border-color);">
           <td style="padding: 0.6rem 0.75rem;">
             <strong>${escapeHtml(sub.title || sub.slug)}</strong>
             ${isDoc ? '<span style="display:inline-block; font-size: 0.7rem; background: rgba(37,99,235,0.12); color: var(--accent-color, #2563eb); padding: 0.1rem 0.4rem; border-radius: 4px; margin-left: 0.4rem; font-weight: 500;">Qwiki Docs Mirror</span>' : ''}
-            ${isSuspended ? '<span style="display:inline-block; font-size: 0.7rem; background: rgba(239,68,68,0.12); color: var(--danger-color, #ef4444); padding: 0.1rem 0.4rem; border-radius: 4px; margin-left: 0.4rem; font-weight: 600;">Suspended</span>' : ''}
+            ${isPlatformSuspended ? '<span style="display:inline-block; font-size: 0.7rem; background: rgba(239,68,68,0.15); color: var(--danger-color, #ef4444); padding: 0.1rem 0.4rem; border-radius: 4px; margin-left: 0.4rem; font-weight: 600;">Platform Disabled</span>' : (isSuspended ? '<span style="display:inline-block; font-size: 0.7rem; background: rgba(239,68,68,0.12); color: var(--danger-color, #ef4444); padding: 0.1rem 0.4rem; border-radius: 4px; margin-left: 0.4rem; font-weight: 600;">Suspended</span>' : (isReadOnly ? '<span style="display:inline-block; font-size: 0.7rem; background: rgba(210,153,34,0.15); color: #d29922; padding: 0.1rem 0.4rem; border-radius: 4px; margin-left: 0.4rem; font-weight: 600;">Read-Only</span>' : ''))}
             <br>
             <span style="font-size: 0.78rem; color: var(--text-muted); font-family: monospace;">${escapeHtml(sub.slug)}</span>
           </td>
@@ -921,8 +923,10 @@ document.addEventListener('DOMContentLoaded', () => {
           </td>
           <td style="padding: 0.6rem 0.75rem; text-align: right; white-space: nowrap;">
             ${isDoc ? `<button class="btn btn-outline btn-sm btn-sync-subwiki-docs" data-slug="${escapeHtml(sub.slug)}" title="Synchronize documentation content with latest releases" style="margin-right: 0.35rem; font-size: 0.8rem; padding: 0.2rem 0.5rem;">🔄 Sync Docs</button>` : ''}
-            <button class="btn btn-outline btn-sm btn-suspend-subwiki" data-slug="${escapeHtml(sub.slug)}" data-suspended="${isSuspended ? '1' : '0'}" style="margin-right: 0.35rem; font-size: 0.8rem; padding: 0.2rem 0.5rem;">${isSuspended ? 'Restore' : 'Suspend'}</button>
-            <button class="btn btn-outline btn-sm btn-delete-subwiki" data-slug="${escapeHtml(sub.slug)}" style="color: var(--danger-color, #ef4444); border-color: var(--danger-color, #ef4444); font-size: 0.8rem; padding: 0.2rem 0.5rem;">Delete</button>
+            ${isPlatformSuspended
+              ? `<span style="font-size: 0.78rem; color: var(--text-muted);">Managed by platform admin</span>`
+              : `<button class="btn btn-outline btn-sm btn-suspend-subwiki" data-slug="${escapeHtml(sub.slug)}" data-suspended="${isSuspended ? '1' : '0'}" style="margin-right: 0.35rem; font-size: 0.8rem; padding: 0.2rem 0.5rem;">${isSuspended ? 'Restore' : 'Suspend'}</button>
+            <button class="btn btn-outline btn-sm btn-delete-subwiki" data-slug="${escapeHtml(sub.slug)}" style="color: var(--danger-color, #ef4444); border-color: var(--danger-color, #ef4444); font-size: 0.8rem; padding: 0.2rem 0.5rem;">Delete</button>`}
           </td>
         </tr>
       `}).join('');

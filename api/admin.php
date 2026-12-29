@@ -39,6 +39,51 @@ $config = Config::load();
 $baseDir = Config::getBaseDir();
 $action = $_REQUEST['action'] ?? $_GET['action'] ?? $_POST['action'] ?? '';
 
+if (Config::isWikiSuspended($config)) {
+    if (!headers_sent()) {
+        http_response_code(503);
+    }
+    echo json_encode([
+        'success' => false,
+        'code' => 'WIKI_SUSPENDED',
+        'error' => 'This wiki is currently suspended and unavailable.'
+    ]);
+    exit;
+}
+
+if (Config::isWikiReadOnly($config)) {
+    $readOnlyAllowedActions = [
+        'login', 'verify_2fa', 'logout',
+        'list_users', 'list_llm_keys', 'lock_status', 'trash_list',
+        'list_themes', 'get_theme', 'check_updates', 'list_subwikis',
+        'check_category_slug', 'check_subwiki_slug',
+        'ext_activity_get_logs', 'ext_activity_get_stats', 'ext_activity_export_csv',
+        'ext_comments_get',
+        'get_form_schema', 'ext_form_get_schema',
+        'get_form_submissions', 'ext_form_get_submissions',
+        'export_form_csv', 'ext_form_export_csv',
+        'ext_gallery_list', 'ext_gallery_check_usage',
+        'get_html', 'ext_html_get',
+        'ext_gemini_get_settings',
+        'ext_talk_get',
+        'ext_wiki_chat_get_config',
+        'ext_revisions_list', 'ext_revisions_get', 'ext_revisions_download',
+        'ext_postbox_count', 'ext_postbox_inbox', 'ext_postbox_peers', 'ext_postbox_download_cli',
+        'ext_backup_scan', 'ext_backup_download'
+    ];
+    if (!in_array($action, $readOnlyAllowedActions, true)) {
+        if (!headers_sent()) {
+            http_response_code(403);
+        }
+        echo json_encode([
+            'success' => false,
+            'code' => 'WIKI_READ_ONLY',
+            'error' => 'This wiki is currently in read-only mode. Modifications are disabled.'
+        ]);
+        exit;
+    }
+}
+
 // Helper for tree category updates
 // Helper for tree category updates (delegates to Navigation::updateNodeMeta)
 if (!function_exists('update_node_meta')) {
