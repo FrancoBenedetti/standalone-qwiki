@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-29
+
+### Added
+- **Wiki-Wide Status & Read-Only Enforcement (`lib/Core/Config.php`, `index.php`, `api/admin.php`, `api/publish.php`, `api/feed.php`, `api/llm.php`, `api/search.php`)**:
+  - Added centralized status helpers in `Qwiki\Core\Config` (`getParentWikiConfig()`, `isWikiSuspended()`, `getWikiSuspensionReason()`, and `isWikiReadOnly()`) that resolve operational state for both root wikis and child subwikis with parent-to-subwiki inheritance.
+  - Enforced suspended status across `index.php` and all API surfaces (`api/admin.php`, `api/publish.php`, `api/feed.php`, `api/llm.php`, `api/search.php`), returning HTTP `503` with `WIKI_SUSPENDED` (and displaying the inherited parent suspension reason on child subwikis).
+  - Enforced wiki-wide read-only mode (`readOnly: true`) across `index.php`, `api/admin.php`, and `api/publish.php`: renders a `.wiki-readonly-banner` notice and `Read-Only Mode` badge, suppresses editing/creation/structure/Postbox controls in the UI, blocks write mutations with HTTP `403` `WIKI_READ_ONLY`, and permits safe read-only actions via explicit allowlists.
+- **Platform-Locked Subwiki Guards & UI Indicators (`lib/Core/SubwikiManager.php`, `assets/js/app.js`)**:
+  - Exposed `suspendedByPlatform` and `readOnly` flags in `SubwikiManager::listSubwikis()`, rendered `Platform Disabled` and `Read-Only` badges in the Subwikis manager, and prevented local admins from unsuspending or deleting platform-disabled subwikis (`Managed by platform admin`).
+- **Localization & Automated Test Coverage (`assets/extensions/tool-language/locales/af.json`, `assets/extensions/tool-language/locales/it.json`, `tests/wiki_status_enforcement_test.php`)**:
+  - Added Afrikaans (`af`) and Italian (`it`) locale translations for `governance.readonly_badge`, `governance.readonly_badge_title`, and `governance.readonly_banner`.
+  - Added `tests/wiki_status_enforcement_test.php` (34 assertions) verifying config helpers, platform-lock guards, root/inherited suspension enforcement, and read-only mode restrictions across entrypoints and APIs.
+
+---
+
 ## [1.23.3] - 2026-12-28
 
 ### Fixed
